@@ -1,0 +1,66 @@
+"""아동 동의 상태 재계산 — 동의 변경(consent)과 관계 확인·해제(identity)가 공유한다 (상세설계 §4).
+
+반드시 lock_class() 이후에 호출한다. 유효 동의에 영향을 주는 변경마다 아동 동의 버전을 올린다.
+"""
+
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import PURPOSE_CLASS_SHARE, ChildConsentState, ConsentEvent, GuardianConsent, GuardianLink
+from photoguard.consent import effective_consent
+
+
+def recompute_child_consent(
+    db: Session,
+    *,
+    class_id: uuid.UUID,
+    child_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    kind: str,
+    guardian_link_id: uuid.UUID | None = None,
+    text_id: uuid.UUID | None = None,
+) -> ChildConsentState:
+    state = db.execute(
+        select(ChildConsentState).where(
+            ChildConsentState.child_id == child_id,
+            ChildConsentState.class_id == class_id,
+            ChildConsentState.purpose == PURPOSE_CLASS_SHARE,
+        )
+    ).scalar_one()
+    verified = db.execute(
+        select(GuardianLink.id).where(
+            GuardianLink.child_id == child_id,
+            GuardianLink.class_id == class_id,
+            GuardianLink.status == "verified",
+        )
+    ).scalars().all()
+    grants = dict(
+        db.execute(
+            select(GuardianConsent.guardian_link_id, GuardianConsent.granted).where(
+                GuardianConsent.child_id == child_id,
+                GuardianConsent.class_id == class_id,
+                GuardianConsent.purpose == PURPOSE_CLASS_SHARE,
+            )
+        ).all()
+    )
+    before = state.effective
+    state.effective = effective_consent(verified, grants)
+    state.version += 1
+    db.add(
+        ConsentEvent(
+            class_id=class_id,
+            child_id=child_id,
+            purpose=PURPOSE_CLASS_SHARE,
+            actor_id=actor_id,
+            guardian_link_id=guardian_link_id,
+            kind=kind,
+            text_id=text_id,
+            before_effective=before,
+            after_effective=state.effective,
+            child_version=state.version,
+        )
+    )
+    db.flush()
+    return state

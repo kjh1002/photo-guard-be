@@ -1,4 +1,18 @@
-# 로컬 개발용. 계정 정보는 .env (예시: .env.example)에서 읽는다.
+# 시연·개발 구성 (기획서 2.4): nginx + 서비스 6개(동일 이미지) + PostgreSQL + Redis
+# 비밀은 .env 에서만 읽는다 (scripts/gen-env.sh 로 생성). 서비스 포트는 내부망에만 노출.
+x-svc: &svc
+  build: .
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  depends_on: [postgres, redis]
+  environment: &svc-env
+    REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+    INVITE_PEPPER: ${INVITE_PEPPER}
+    ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -6,9 +20,74 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    ports:
-      - "127.0.0.1:5432:5432"
+      SVC_IDENTITY_DB_PASSWORD: ${SVC_IDENTITY_DB_PASSWORD}
+      SVC_CONSENT_DB_PASSWORD: ${SVC_CONSENT_DB_PASSWORD}
+      SVC_PHOTO_DB_PASSWORD: ${SVC_PHOTO_DB_PASSWORD}
+      SVC_DISTRIBUTION_DB_PASSWORD: ${SVC_DISTRIBUTION_DB_PASSWORD}
+      SVC_VERDICT_DB_PASSWORD: ${SVC_VERDICT_DB_PASSWORD}
+      SVC_NOTIFICATION_DB_PASSWORD: ${SVC_NOTIFICATION_DB_PASSWORD}
+    volumes:
+      - ./deploy/db-init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+      - pgdata:/var/lib/postgresql/data
+    ports: ["127.0.0.1:5432:5432"]  # 로컬 개발·시험용 (loopback만)
+
   redis:
     image: redis:7-alpine
-    ports:
-      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:6379:6379"]
+
+  identity:
+    <<: *svc
+    command: ["uvicorn", "app.services.identity:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    environment:
+      <<: *svc-env
+      DATABASE_URL: postgresql+psycopg://svc_identity:${SVC_IDENTITY_DB_PASSWORD}@postgres/${POSTGRES_DB}
+
+  consent:
+    <<: *svc
+    command: ["uvicorn", "app.services.consent:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    environment:
+      <<: *svc-env
+      DATABASE_URL: postgresql+psycopg://svc_consent:${SVC_CONSENT_DB_PASSWORD}@postgres/${POSTGRES_DB}
+
+  photo:
+    <<: *svc
+    command: ["uvicorn", "app.services.photo:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    environment:
+      <<: *svc-env
+      DATABASE_URL: postgresql+psycopg://svc_photo:${SVC_PHOTO_DB_PASSWORD}@postgres/${POSTGRES_DB}
+      STORAGE_KEY: ${STORAGE_KEY}
+    volumes: [objects:/data/objects]
+
+  distribution:
+    <<: *svc
+    command: ["uvicorn", "app.services.distribution:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    environment:
+      <<: *svc-env
+      DATABASE_URL: postgresql+psycopg://svc_distribution:${SVC_DISTRIBUTION_DB_PASSWORD}@postgres/${POSTGRES_DB}
+      STORAGE_KEY: ${STORAGE_KEY}
+    volumes: [objects:/data/objects:ro]
+
+  verdict:
+    <<: *svc
+    command: ["uvicorn", "app.services.verdict:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    environment:
+      <<: *svc-env
+      DATABASE_URL: postgresql+psycopg://svc_verdict:${SVC_VERDICT_DB_PASSWORD}@postgres/${POSTGRES_DB}
+
+  notification:
+    <<: *svc
+    command: ["uvicorn", "app.services.notification:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    environment:
+      <<: *svc-env
+      DATABASE_URL: postgresql+psycopg://svc_notification:${SVC_NOTIFICATION_DB_PASSWORD}@postgres/${POSTGRES_DB}
+
+  nginx:
+    image: nginx:1.29-alpine
+    volumes: [./deploy/nginx.conf:/etc/nginx/nginx.conf:ro]
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [identity, consent, photo, distribution, verdict, notification]
+
+volumes:
+  pgdata:
+  objects:
