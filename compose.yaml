@@ -1,13 +1,14 @@
+# 로컬 개발용. 계정 정보는 .env (예시: .env.example)에서 읽는다.
 services:
   postgres:
-    image: 'postgres:17'
+    image: postgres:17-alpine
     environment:
-      - 'POSTGRES_DB=photoguard'
-      - 'POSTGRES_USER=photoguard'
-      - 'POSTGRES_PASSWORD=photoguard'
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - '5432'
+      - "127.0.0.1:5432:5432"
   redis:
-    image: 'redis:7'
+    image: redis:7-alpine
     ports:
-      - '6379'
+      - "127.0.0.1:6379:6379"
