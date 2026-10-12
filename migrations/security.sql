@@ -4,6 +4,9 @@
 
 CREATE SCHEMA IF NOT EXISTS sec;
 
+-- 기존 클러스터의 운영 CLI 역할도 RLS 우회 금지로 맞춘다 (R4-F5/R5: 마이그레이션으로 강제)
+ALTER ROLE svc_cli NOBYPASSRLS;
+
 -- 요청 컨텍스트. 미설정이면 NULL / 빈 배열 → 정책상 0행 (기본 거부)
 CREATE OR REPLACE FUNCTION sec.user_id() RETURNS uuid
     LANGUAGE sql STABLE

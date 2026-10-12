@@ -260,20 +260,18 @@ def _approved_image(photo_id: uuid.UUID, p: Principal, size: Literal["thumb", "f
         ).first()
         if still_current is None or version_id not in _allowed_versions(db, class_id, [version_id]):
             raise NotFound()
+        still_valid = select(Photo.id).where(Photo.id == photo_id, Photo.class_id == class_id, not_expired).exists()
         if reused:
             # 재사용: 승인 UPDATE는 없지만 위의 재검사를 모두 통과해야 하고, 승인 행이 지금도 있어야 한다
+            # 마지막 판정에도 만료를 다시 건다 — 재조회 도중 만료되면 승인하지 않는다 (R5)
             approved = db.execute(
                 select(func.count()).select_from(DistToken)
-                .where(DistToken.id == token_id, DistToken.approved_at.is_not(None))
+                .where(DistToken.id == token_id, DistToken.approved_at.is_not(None), still_valid)
             ).scalar_one()
         else:
             approved = db.execute(
                 update(DistToken)
-                .where(
-                    DistToken.id == token_id,
-                    DistToken.approved_at.is_(None),
-                    select(Photo.id).where(Photo.id == photo_id, Photo.class_id == class_id, not_expired).exists(),
-                )
+                .where(DistToken.id == token_id, DistToken.approved_at.is_(None), still_valid)
                 .values(approved_at=func.clock_timestamp())
             ).rowcount
         if approved != 1:
