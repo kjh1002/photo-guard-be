@@ -1,0 +1,13 @@
+services:
+  postgres:
+    image: 'postgres:17'
+    environment:
+      - 'POSTGRES_DB=photoguard'
+      - 'POSTGRES_USER=photoguard'
+      - 'POSTGRES_PASSWORD=photoguard'
+    ports:
+      - '5432'
+  redis:
+    image: 'redis:7'
+    ports:
+      - '6379'
