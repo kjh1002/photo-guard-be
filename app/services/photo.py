@@ -3,6 +3,7 @@
 보안 근거: 상세설계 §3(권한), §5(잠금·revision·상태 전이), §10(업로드 자원 예산), §11(저장소·삭제 수명주기).
 """
 
+import asyncio
 import logging
 import threading
 import uuid
@@ -13,6 +14,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, Json, ValidationError, model_validator
+from redis import RedisError
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import UploadFile
@@ -24,7 +26,7 @@ from app.core.authz import Principal, recheck_recipient, recheck_teacher
 from app.core.db import lock_class, transaction
 from app.core.errors import AppError, Busy, Conflict, NotFound, TooLarge
 from app.core.lifecycle import finish_photo_delete, mark_objects_deleting, mark_photo_deleting, purge_objects
-from app.core.security import rate_limit
+from app.core.security import rate_limit, redis_call, redis_client
 from app.core.storage import object_store
 from app.models import (
     PURPOSE_CLASS_SHARE,
@@ -32,6 +34,7 @@ from app.models import (
     Child,
     ChildConsentState,
     ClassTeacher,
+    GuardianLink,
     Notification,
     Photo,
     PhotoVersion,
@@ -52,6 +55,10 @@ Auth = Annotated[Principal, Depends(current_principal)]
 
 MAX_UPLOADS = 4
 _upload_slots = threading.BoundedSemaphore(MAX_UPLOADS)
+# 본문 전체 수신 상한. nginx client_body_timeout은 읽기 사이 무응답 시간만 제한한다 (R4-F6)
+UPLOAD_DEADLINE_SECONDS = 30.0
+# 사용자별 동시 업로드 1개(모든 프로세스 공통, Redis). 수신·정규화·저장 상한 합보다 길게 잡고 끝나면 즉시 해제
+USER_UPLOAD_LOCK_SECONDS = 60
 _ChildIds = Annotated[list[uuid.UUID], Field(max_length=40)]
 
 
@@ -105,24 +112,23 @@ class InvalidShareDays(AppError):
     status, code, message = 422, "INVALID_SHARE_DAYS", "공유 기간을 확인해 주세요."
 
 
+class UploadTimeout(AppError):
+    status, code, message = 408, "UPLOAD_TIMEOUT", "업로드 시간이 초과됐어요. 다시 시도해 주세요."
+
+
 # ---------------------------------------------------------------- 업로드 공통
 
 
 async def _read_upload[M: ReviewIn](request: Request, model: type[M]) -> tuple[M, bytes, str]:
-    """multipart에서 파일 1개와 메타 필드를 읽는다. 파일명·확장자는 사용하지 않는다."""
-    async with request.form(max_files=1, max_fields=10, max_part_size=4096) as form:
-        upload = form.get("file")
-        if not isinstance(upload, UploadFile):
-            raise RequestValidationError([{"loc": ("body", "file")}])
-        fields: dict[str, str] = {}
-        for key, value in form.multi_items():
-            if key == "file":
-                continue
-            if not isinstance(value, str) or key in fields:  # 필드 중복·파일 위장 거부
-                raise RequestValidationError([{"loc": ("body", key)}])
-            fields[key] = value
-        data = await upload.read(MAX_BYTES + 1)
-        mime = upload.content_type or ""
+    """multipart에서 파일 1개와 메타 필드를 읽는다. 파일명·확장자는 사용하지 않는다.
+
+    수신·파싱 전체에 시간 상한을 둔다: 느리게 보내는 본문이 업로드 슬롯을 계속 점유하지 못한다 (R4-F6).
+    """
+    try:
+        async with asyncio.timeout(UPLOAD_DEADLINE_SECONDS):
+            data, mime, fields = await _receive_form(request)
+    except TimeoutError:
+        raise UploadTimeout() from None
     if len(data) > MAX_BYTES:
         raise TooLarge()
     try:
@@ -132,15 +138,58 @@ async def _read_upload[M: ReviewIn](request: Request, model: type[M]) -> tuple[M
     return meta, data, mime
 
 
+async def _receive_form(request: Request) -> tuple[bytes, str, dict[str, str]]:
+    async with request.form(max_files=1, max_fields=10, max_part_size=4096) as form:
+        upload = form.get("file")
+        if not isinstance(upload, UploadFile):
+            raise RequestValidationError([{"loc": ("body", "file")}])
+        fields: dict[str, str] = {}
+        for key, value in form.multi_items():
+            if key == "file":
+                continue
+            if not isinstance(value, str) or key in fields:  # 필드 중복·파일 위장 거부
+                raise RequestValidationError([{"loc": ("body", "field")}])  # 임의 필드명 비반사 (R4-F9)
+            fields[key] = value
+        data = await upload.read(MAX_BYTES + 1)
+        return data, upload.content_type or "", fields
+
+
 class _UploadSlot:
-    """업로드 동시 처리 프로세스당 4개, 비대기 획득 — 초과 시 즉시 503 (상세설계 §10-2)."""
+    """업로드 동시 처리: 프로세스당 4개 + 사용자당 1개(Redis SET NX EX, 다중 프로세스 공통).
+
+    모두 비대기 획득 — 초과 시 즉시 503 (상세설계 §10-2, R4-F6). Redis 장애 시 fail-closed 503.
+    """
+
+    def __init__(self, user_id: uuid.UUID):
+        # 토큰 비교 후 삭제하는 redis-py Lock: 만료 뒤 다른 요청이 얻은 잠금을 지우지 않는다.
+        # 획득·해제가 서로 다른 스레드풀 스레드에서 실행되므로 토큰을 스레드 로컬에 두지 않는다
+        self._lock = redis_client().lock(
+            f"upload-user:{user_id}", timeout=USER_UPLOAD_LOCK_SECONDS, blocking=False, thread_local=False
+        )
 
     async def __aenter__(self):
         if not _upload_slots.acquire(blocking=False):
             raise Busy()
+        acquired = False
+        try:
+            acquired = await run_in_threadpool(redis_call, self._lock.acquire)
+        finally:
+            if not acquired:
+                _upload_slots.release()
+        if not acquired:
+            raise Busy()
 
     async def __aexit__(self, *exc):
-        _upload_slots.release()
+        try:
+            await run_in_threadpool(self._release_user)
+        finally:
+            _upload_slots.release()
+
+    def _release_user(self) -> None:
+        try:
+            self._lock.release()
+        except RedisError:
+            log.warning("upload lock release failed")  # 원래 결과를 가리지 않는다. 키는 만료로 해제
 
 
 def _store_pending(p: Principal, class_id: uuid.UUID, image: NormalizedImage) -> uuid.UUID:
@@ -238,7 +287,7 @@ def _publish_tx(p: Principal, class_id: uuid.UUID, image: NormalizedImage, write
 @router.post("/classes/{class_id}/photos", status_code=201)
 async def publish(class_id: uuid.UUID, request: Request, p: Auth) -> dict:
     p.require_teacher(class_id)
-    async with _UploadSlot():
+    async with _UploadSlot(p.user_id):
         await run_in_threadpool(rate_limit, "upload", str(p.user_id), 30, 600)
         meta, data, mime = await _read_upload(request, PublishIn)
         return await run_in_threadpool(_publish, p, class_id, meta, data, mime)
@@ -267,7 +316,7 @@ def _publish(p: Principal, class_id: uuid.UUID, meta: PublishIn, data: bytes, mi
 @router.post("/photos/{photo_id}/versions", status_code=201)
 async def republish(photo_id: uuid.UUID, request: Request, p: Auth) -> dict:
     class_id = await run_in_threadpool(_teacher_photo_class, p, photo_id)
-    async with _UploadSlot():
+    async with _UploadSlot(p.user_id):
         await run_in_threadpool(rate_limit, "upload", str(p.user_id), 30, 600)
         meta, data, mime = await _read_upload(request, RepublishIn)
         return await run_in_threadpool(_republish, p, class_id, photo_id, meta, data, mime)
@@ -285,9 +334,9 @@ def _republish(p: Principal, class_id, photo_id, meta: RepublishIn, data: bytes,
         if photo.revision != meta.expected_revision:
             raise Conflict()
         snapshot = _consent_snapshot(db, class_id, meta.exposed_child_ids)
-        version_no = db.execute(
+        version_no = (db.execute(
             select(func.max(PhotoVersion.version_no)).where(PhotoVersion.photo_id == photo_id)
-        ).scalar_one() + 1
+        ).scalar_one() or 0) + 1
         active_old = db.execute(
             select(PhotoVersion.object_id).where(PhotoVersion.photo_id == photo_id, PhotoVersion.status == "active")
         ).scalars().all()
@@ -323,6 +372,14 @@ def _teacher_photo_class(p: Principal, photo_id: uuid.UUID) -> uuid.UUID:
 # ---------------------------------------------------------------- 목록
 
 
+def _visible():
+    """목록 공통 조건: 삭제 중 아님·공유기간 안·학급 활성. 정리 작업 전에도 만료 즉시 숨긴다 (상세설계 §11, R4-F10).
+
+    now()는 트랜잭션 시작 시각이므로 실제 시각(clock_timestamp)으로 비교한다. SchoolClass 조인이 필요하다.
+    """
+    return (Photo.status != "deleting", Photo.share_ends_at > func.clock_timestamp(), SchoolClass.status == "active")
+
+
 @router.get("/classes/{class_id}/photos")
 def list_photos(class_id: uuid.UUID, p: Auth) -> list[dict]:
     p.require_teacher(class_id)
@@ -331,7 +388,8 @@ def list_photos(class_id: uuid.UUID, p: Auth) -> list[dict]:
             select(Photo.id, Photo.status, Photo.blocked_reason, Photo.revision, Photo.share_ends_at,
                    Photo.created_at, Photo.current_version_id, PhotoVersion.version_no)
             .outerjoin(PhotoVersion, PhotoVersion.id == Photo.current_version_id)
-            .where(Photo.class_id == class_id, Photo.status != "deleting")
+            .join(SchoolClass, SchoolClass.id == Photo.class_id)
+            .where(Photo.class_id == class_id, *_visible())
             .order_by(Photo.created_at.desc())
         ).all()
         exposed: dict[uuid.UUID, list[dict]] = {}
@@ -367,7 +425,8 @@ def child_photos(child_id: uuid.UUID, p: Auth) -> list[dict]:
         rows = db.execute(
             select(Photo.id, Photo.status, Photo.created_at)
             .join(VersionChild, VersionChild.version_id == Photo.current_version_id)
-            .where(Photo.class_id == class_id, VersionChild.child_id == child_id, Photo.status != "deleting")
+            .join(SchoolClass, SchoolClass.id == Photo.class_id)
+            .where(Photo.class_id == class_id, VersionChild.child_id == child_id, *_visible())
             .order_by(Photo.created_at.desc())
         ).all()
     return [{"photo_id": str(r.id), "status": r.status, "created_at": r.created_at.isoformat()} for r in rows]
@@ -415,6 +474,17 @@ def report_photo(photo_id: uuid.UUID, body: ReportIn, p: Auth) -> dict[str, bool
         if photo is None or photo.status == "deleting" or photo.share_ends_at <= datetime.now(UTC):
             raise NotFound()
         if body.child_id is not None:
+            # 학급 구성원 여부가 아니라 '이 아동'의 본인 verified 관계를 잠금 아래에서 다시 확인 (R4-F3)
+            linked = db.execute(
+                select(GuardianLink.id).where(
+                    GuardianLink.guardian_id == p.user_id,
+                    GuardianLink.child_id == body.child_id,
+                    GuardianLink.class_id == class_id,
+                    GuardianLink.status == "verified",
+                )
+            ).first()
+            if linked is None:
+                raise NotFound()
             exposed = db.execute(
                 select(VersionChild.child_id).where(
                     VersionChild.version_id == photo.current_version_id, VersionChild.child_id == body.child_id

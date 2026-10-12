@@ -3,6 +3,7 @@
 - 작업마다 spawn 자식 프로세스에서 실행: 10초 초과 시 kill, 자식 메모리 상한 RLIMIT_AS 1GiB.
 - 동시 작업 프로세스당 2개, 비대기 획득(초과 즉시 503). 슬롯은 자식이 실제로 종료된 뒤에만 반납한다.
   호출자는 스레드풀에서 부르므로 클라이언트가 연결을 끊어도 이 함수는 자식 회수까지 끝까지 실행된다.
+- 자식은 디코딩 전에 비밀 환경변수를 지운다(_scrub_environ). 입력·출력은 바이트만 주고받는다.
 - 결과는 고정 형식 바이트로만 받는다. 자식이 보낸 데이터를 역직렬화(pickle)하지 않으므로
   디코더 취약점으로 자식이 오염돼도 부모 프로세스에 객체를 주입할 수 없다
   (시큐어코딩가이드 입력데이터검증-신뢰할 수 없는 데이터의 역직렬화).
@@ -10,6 +11,7 @@
 
 import logging
 import multiprocessing
+import os
 import resource
 import struct
 import sys
@@ -26,17 +28,30 @@ MAX_JOBS = 2
 _RESULT_MAX = 16 * 1024 * 1024
 _HEADER = struct.Struct(">IIB")  # width, height, input_metadata_found
 _OK, _REJECTED = b"\x01", b"\x00"
+# 자식에 남길 환경변수 (비밀 없음). 그 밖은 STORAGE_KEY·*_PEPPER·DATABASE_URL*·REDIS_URL·PG_* 등 모두 삭제
+_CHILD_ENV_KEEP = frozenset({"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ"})
 
 _ctx = multiprocessing.get_context("spawn")  # 부모의 메모리·소켓·DB 연결을 물려받지 않는다
 _slots = threading.BoundedSemaphore(MAX_JOBS)
 
 
+def _scrub_environ() -> None:
+    """자식의 환경변수에서 비밀(저장 키·페퍼·DB/Redis 접속정보 등)을 지운다. 허용 목록 외 전부 삭제.
+
+    multiprocessing spawn은 부모 환경을 그대로 물려주며(자식별 env 지정 API 없음) 부모 os.environ 변경은
+    프로세스 전역이라 스레드 경합이 생긴다. 그래서 자식에서 디코딩 전에 지운다. 이는 디코더 침해 후
+    getenv·os.environ 읽기를 막는 완화책이며, 초기 환경 메모리(/proc/self/environ)·파일시스템·네트워크까지
+    막지는 않는다. 완전한 격리(비밀·객체 볼륨·네트워크가 없는 별도 작업 컨테이너)는 운영 설계이며 로컬 범위 밖이다.
+    """
+    for key in list(os.environ):
+        if key not in _CHILD_ENV_KEEP:
+            del os.environ[key]
+
+
 def _child_main(conn, fn, args) -> None:
-    try:
+    _scrub_environ()
+    if sys.platform != "darwin":  # macOS 개발 환경은 RLIMIT_AS 미지원. 그 외에는 항상 상한을 건다
         resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT, MEMORY_LIMIT))
-    except ValueError:
-        if sys.platform != "darwin":  # macOS 개발 환경만 RLIMIT_AS 미지원. 그 외에는 상한 없이 실행하지 않는다
-            raise
     try:
         result: NormalizedImage = fn(*args)
         conn.send_bytes(_OK + _HEADER.pack(result.width, result.height, result.input_metadata_found) + result.jpeg)

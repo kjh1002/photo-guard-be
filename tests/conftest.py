@@ -5,12 +5,16 @@
 - 각 시험 전에 모든 테이블을 비우고 Redis를 초기화한다.
 """
 
+import atexit
 import os
+import re
 import secrets
+import shutil
 import tempfile
 from pathlib import Path
 
 import pytest
+from sqlalchemy.engine import URL
 
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 SERVICES = ("identity", "consent", "photo", "distribution", "verdict", "notification")
@@ -25,51 +29,63 @@ def _load_env() -> dict[str, str]:
 
 
 _env = _load_env()
-# 시험은 매번 모든 테이블을 비우므로 시험 전용 DB·Redis DB를 반드시 명시해야 한다 (R3-F4: 개발 데이터 삭제 방지)
-_test_db = os.environ.get("PG_TEST_DB", "")
-_test_redis = os.environ.get("REDIS_TEST_DB", "")
-if not _test_db.startswith("photoguard_t") or _test_db == _env["POSTGRES_DB"]:
+# 시험은 매번 모든 테이블을 비우므로 시험 전용 DB·Redis DB를 반드시 명시해야 한다 (R3-F4·R4-F1: 개발 데이터 삭제 방지)
+# DB 이름은 정확한 형식만 허용하고, URL은 문자열 결합이 아니라 URL.create로 만든다 (쿼리 문자열 주입 차단)
+TEST_DB = os.environ.get("PG_TEST_DB", "")
+if not re.fullmatch(r"photoguard_t[0-9]+", TEST_DB) or TEST_DB == _env["POSTGRES_DB"]:
     pytest.exit("set PG_TEST_DB=photoguard_tN (a dedicated test database) — see scripts/check.sh", returncode=2)
-if not _test_redis.isdigit() or _test_redis == "0":
-    pytest.exit("set REDIS_TEST_DB=N (N>0, dedicated to tests)", returncode=2)
-_db = f"127.0.0.1:5432/{_test_db}"
+try:
+    TEST_REDIS_DB = int(os.environ.get("REDIS_TEST_DB", ""))
+except ValueError:
+    TEST_REDIS_DB = 0
+if not 1 <= TEST_REDIS_DB <= 15:  # 정규화한 정수만 사용 ("00" 등으로 0번 DB를 가리키지 못함)
+    pytest.exit("set REDIS_TEST_DB=N (1..15, dedicated to tests)", returncode=2)
+
+
+def _pg_url(user: str, password: str) -> str:
+    url = URL.create(
+        drivername="postgresql+psycopg", username=user, password=password,
+        host="127.0.0.1", port=5432, database=TEST_DB,
+    )
+    return url.render_as_string(hide_password=False)
+
+
 for _svc in SERVICES:
-    _pw = _env[f"SVC_{_svc.upper()}_DB_PASSWORD"]
-    os.environ[f"DATABASE_URL_{_svc.upper()}"] = f"postgresql+psycopg://svc_{_svc}:{_pw}@{_db}"
+    os.environ[f"DATABASE_URL_{_svc.upper()}"] = _pg_url(f"svc_{_svc}", _env[f"SVC_{_svc.upper()}_DB_PASSWORD"])
 os.environ["DATABASE_URL"] = os.environ["DATABASE_URL_IDENTITY"]
-os.environ["PG_ADMIN_URL"] = f"postgresql+psycopg://{_env['POSTGRES_USER']}:{_env['POSTGRES_PASSWORD']}@{_db}"
-os.environ["PG_CLI_URL"] = f"postgresql+psycopg://svc_cli:{_env['SVC_CLI_DB_PASSWORD']}@{_db}"
-os.environ["REDIS_URL"] = f"redis://:{_env['REDIS_PASSWORD']}@127.0.0.1:6379/{_test_redis}"
-os.environ["STORAGE_DIR"] = tempfile.mkdtemp(prefix="pg-objects-")
+os.environ["PG_ADMIN_URL"] = _pg_url(_env["POSTGRES_USER"], _env["POSTGRES_PASSWORD"])
+os.environ["PG_CLI_URL"] = _pg_url("svc_cli", _env["SVC_CLI_DB_PASSWORD"])
+os.environ["REDIS_URL"] = f"redis://:{_env['REDIS_PASSWORD']}@127.0.0.1:6379/{TEST_REDIS_DB}"
+_storage_dir = tempfile.mkdtemp(prefix="pg-objects-")
+atexit.register(shutil.rmtree, _storage_dir, ignore_errors=True)  # 시험 종료 시 임시 저장소 삭제
+os.environ["STORAGE_DIR"] = _storage_dir
 os.environ["INVITE_PEPPER"] = _env["INVITE_PEPPER"]
+os.environ["SESSION_PEPPER"] = _env["SESSION_PEPPER"]
 os.environ["STORAGE_KEY"] = _env["STORAGE_KEY"]
 os.environ["ALLOWED_ORIGINS"] = f'["{ORIGIN}"]'
 
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine, text  # noqa: E402
+from sqlalchemy import create_engine, func, select, update  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.security import hash_password, redis_client  # noqa: E402
-from app.models import Base, ClassTeacher, ConsentText, SchoolClass, User  # noqa: E402
+from app.models import Base, ClassTeacher, ConsentText, Photo, SchoolClass, User  # noqa: E402
+from app.services import consent, distribution, identity, notification, photo, verdict  # noqa: E402
 
 admin_engine = create_engine(os.environ["PG_ADMIN_URL"], hide_parameters=True)
-PASSWORD = "correct-horse-battery"
+# 시험 세션마다 새로 만드는 시험 계정 비밀번호 (소스에 고정값 없음)
+PASSWORD = secrets.token_urlsafe(16)
+APPS = {
+    "identity": identity.app, "consent": consent.app, "photo": photo.app,
+    "distribution": distribution.app, "verdict": verdict.app, "notification": notification.app,
+}
 
 
 def gateway():
-    import importlib
-
-    apps = {}
-    for svc in SERVICES:
-        try:
-            apps[svc] = importlib.import_module(f"app.services.{svc}").app
-        except ModuleNotFoundError:
-            continue
-
     async def app(scope, receive, send):
         if scope["type"] == "http":
             parts = scope["path"].split("/")
-            target = apps.get(parts[2]) if len(parts) > 2 and parts[1] == "api" else None
+            target = APPS.get(parts[2]) if len(parts) > 2 and parts[1] == "api" else None
             if target is not None:
                 await target(scope, receive, send)
                 return
@@ -81,9 +97,13 @@ def gateway():
 
 @pytest.fixture(autouse=True)
 def clean_state():
-    tables = ", ".join(f'{t.schema}."{t.name}"' for t in Base.metadata.sorted_tables)
     with admin_engine.begin() as conn:
-        conn.execute(text(f"TRUNCATE {tables} CASCADE"))  # 시험 전용: 메타데이터의 고정 테이블 목록
+        # 파괴 작업 직전에 실제 접속 대상을 다시 확인한다 (R4-F1)
+        if conn.execute(select(func.current_database())).scalar_one() != TEST_DB:
+            pytest.exit("connected database is not the test database", returncode=2)
+        conn.execute(update(Photo).values(current_version_id=None))  # photos ↔ photo_versions 순환 참조 해제
+        for table in reversed(Base.metadata.sorted_tables):
+            conn.execute(table.delete())
     redis_client().flushdb()
     yield
 

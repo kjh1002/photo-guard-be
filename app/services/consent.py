@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 from sqlalchemy import func, select
 
 from app.core.app_factory import create_app, current_principal
-from app.core.authz import Principal
+from app.core.authz import Principal, recheck_recipient
 from app.core.consent_state import recompute_child_consent
 from app.core.db import lock_class, transaction
 from app.core.errors import Conflict, NotFound
@@ -126,6 +126,9 @@ def set_consent(child_id: uuid.UUID, body: ConsentIn, p: Auth) -> dict:
     class_id, link_id = p.require_guardian_of(child_id)
     with transaction(p) as db:
         lock_class(db, class_id)
+        # 잠금 이후 계정 재확인: 사용자 행 FOR SHARE + status·auth_version 대조 → 계정 비활성화·비밀번호 변경과
+        # 직렬화된다 (R4-F3, 상세설계 §5). 아래의 정확한 관계·아동 검사를 대신하지 않는다
+        recheck_recipient(db, p, class_id)
         # 잠금 이후 재조회: 관계가 그 사이 해제됐거나 학급이 종료됐으면 거부 (상세설계 §5 잠금 규약)
         still = db.execute(
             select(GuardianLink.id)

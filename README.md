@@ -8,21 +8,28 @@
 Python 3.12 · FastAPI · SQLAlchemy · PostgreSQL · Redis · Pillow
 
 ## 실행
+Docker가 필요합니다.
+
 ```bash
-cp .env.example .env              # 비밀번호 변경
-docker compose up -d              # PostgreSQL·Redis
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/uvicorn app.main:app --reload   # http://localhost:8000
+./scripts/gen-env.sh                      # 비밀값을 무작위 생성해 .env 작성 (커밋·제출 금지)
+docker compose up -d postgres redis
+set -a; . ./.env; set +a
+PG_ADMIN_URL="postgresql+psycopg://$POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:5432/$POSTGRES_DB" \
+  .venv/bin/python -m app.cli migrate     # 스키마·서비스별 권한·RLS
+docker compose up -d --build              # nginx(:8080) + 서비스 6개
 ```
 
 ## 점검
 ```bash
-.venv/bin/pytest -q
-.venv/bin/bandit -q -r app
-.venv/bin/pip-audit -r requirements.txt
+./scripts/check.sh      # pytest(시험 전용 DB) → bandit → semgrep → pip-audit
 ```
+시험은 매번 테이블을 비우므로 `PG_TEST_DB=photoguard_tN`(시험 전용 DB)을 반드시 지정합니다.
+
+## 제출
+소스 제출은 `git archive --format=zip HEAD > photo-guard-be.zip` 으로만 만듭니다. (`.env`, `.venv`, `.review` 등 비밀·로컬 파일 제외)
 
 ## 문서
+- 개발 과정: [개발계획](docs/개발/01_백엔드_개발계획.md) · [상세설계](docs/개발/02_상세설계.md) · [구현가이드](docs/개발/03_구현가이드.md) · **[교차리뷰 로그](docs/개발/리뷰로그.md)**
 - **[대회 평가기준·49개 보안약점 체크리스트](docs/평가기준.md)**
 - [기획 정리](docs/기획/아이보호필터_기획정리.md)
 - **[개발기획서 제출본 PDF](docs/기획/퍼플팀_개발기획서.PDF)** (기준) · [개발기획서 초안](docs/기획/개발기획서.md) · [템플릿 형식](docs/기획/개발기획서_템플릿형식.md)

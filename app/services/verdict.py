@@ -12,11 +12,19 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.core.app_factory import create_app, current_principal
-from app.core.authz import Principal
-from app.core.db import transaction
-from app.core.errors import AppError
+from app.core.authz import Principal, recheck_teacher
+from app.core.db import lock_class, transaction
+from app.core.errors import AppError, NotFound
 from app.core.security import rate_limit
-from app.models import AccessLog, Child, DistToken, GuardianLink, PhotoVersion, User
+from app.models import (
+    AccessLog,
+    Child,
+    ClassTeacher,
+    DistToken,
+    GuardianLink,
+    PhotoVersion,
+    User,
+)
 from photoguard.marking import parse_token
 
 router = APIRouter()
@@ -48,6 +56,17 @@ def lookup(body: LookupIn, p: Auth) -> dict:
         raise InvalidToken() from None
 
     with transaction(p) as db:
+        # 요청 시작 시점의 Principal을 믿지 않는다: 학급 잠금 → 계정·담임 재확인 → 지금도 지정 교사인지 확인 →
+        # 조회·감사 기록을 한 트랜잭션에서 (R4-F3, 상세설계 §5 잠금 규약). 권한 회수와 조회가 직렬화된다
+        lock_class(db, body.class_id)
+        recheck_teacher(db, p, body.class_id)
+        designated = db.execute(
+            select(ClassTeacher.can_lookup_provenance).where(
+                ClassTeacher.class_id == body.class_id, ClassTeacher.teacher_id == p.user_id
+            )
+        ).scalar_one_or_none()
+        if designated is not True:
+            raise NotFound()
         hit = db.execute(
             select(DistToken.recipient_user_id, DistToken.issued_at, DistToken.approved_at, PhotoVersion.version_no)
             .join(

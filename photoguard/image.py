@@ -137,17 +137,22 @@ def _jpeg_segments(data: bytes) -> list[tuple[int, bytes]]:
         segments.append((marker, data[i + 2 : i + length]))
         i += length
         if marker == 0xDA:  # SOS 뒤 엔트로피 부호 구간: 다음 실제 마커(FF00·RST 제외)까지 이동
-            while True:
-                j = data.find(b"\xff", i)
-                if j < 0 or j + 1 >= n:
-                    raise ImageRejected("structure")
-                nxt = data[j + 1]
-                if nxt == 0x00 or 0xD0 <= nxt <= 0xD7:
-                    i = j + 2
-                    continue
-                i = j
-                break
+            i = _skip_entropy(data, i)
     raise ImageRejected("structure")  # EOI 없음
+
+
+def _skip_entropy(data: bytes, i: int) -> int:
+    """엔트로피 부호 구간 다음 실제 마커의 위치. 매 반복 i가 증가하는 유한 반복, 끝까지 없으면 거부."""
+    n = len(data)
+    while i < n:
+        j = data.find(b"\xff", i)
+        if j < 0 or j + 1 >= n:
+            break
+        nxt = data[j + 1]
+        if nxt != 0x00 and not 0xD0 <= nxt <= 0xD7:
+            return j
+        i = j + 2
+    raise ImageRejected("structure")
 
 
 def _png_chunks(data: bytes) -> list[tuple[bytes, int]]:

@@ -123,3 +123,15 @@ def test_output_check_detects_metadata_segments():
     with pytest.raises(ImageRejected):
         assert_no_metadata(xmp)
     assert_no_metadata(jpeg())
+
+
+def test_entropy_scan_without_following_marker_rejected():
+    # SOS 이후 실제 마커 없이 끝나는 입력: 채움(FF00)·RST만 있거나 EOI가 없으면 유한 반복 후 거부
+    body = jpeg()
+    sos = body.index(b"\xff\xda")
+    length = int.from_bytes(body[sos + 2 : sos + 4], "big")
+    head = body[: sos + 2 + length]
+    for tail in (b"\x12\x34", b"\xff\x00\xff\xd0\x00", b"\xff", b""):
+        with pytest.raises(ImageRejected):
+            assert_no_metadata(head + tail)
+    assert_no_metadata(head + b"\xff\x00\xff\xd3\x00\xff\xd9")  # 채움·RST를 건너뛰고 EOI 도달

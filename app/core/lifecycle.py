@@ -1,8 +1,8 @@
 """사진·객체 삭제 수명주기 (상세설계 §11). photo-service의 삭제·재게시와 cli.py 정리 작업이 공유한다.
 
-순서: 학급 잠금 아래에서 사진 `deleting`·하위 행 삭제·객체 `deleting` → 커밋 → 파일 삭제 → 부재 확인 후
+순서: 학급 잠금 아래에서 사진 `deleting`·하위 행 삭제·객체 `deleting` → 커밋 → 파일(최종·`.tmp`) 삭제 → 부재 확인 후
 객체·사진 행 삭제. 어느 단계에서 실패해도 `deleting` 행이 남아 `cli.py sweep`이 다시 시도한다.
-`tx`는 새 트랜잭션 컨텍스트를 여는 함수다(서비스: `transaction(p)`, CLI: 관리자 세션).
+`tx`는 새 트랜잭션 컨텍스트를 여는 함수다(서비스: `transaction(p)`, CLI: 학급 잠금·RLS 컨텍스트를 설정한 svc_cli 세션).
 """
 
 import logging

@@ -6,13 +6,16 @@
 """
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import transaction
 from app.core.errors import NotFound, Unauthenticated
+from app.core.security import security_event
 from app.models import ClassTeacher, GuardianLink, SchoolClass, User
 
 
@@ -22,10 +25,13 @@ class Principal:
     role: str
     auth_version: int
     display_name: str
+    # 읽기 전용 매핑: 요청 처리 중 권한 정보가 바뀌지 않게 한다 (시큐어코딩가이드 캡슐화)
     # 담임인 학급 → 출처 조회 권한 여부
-    teacher_classes: dict[uuid.UUID, bool] = field(default_factory=dict)
+    teacher_classes: Mapping[uuid.UUID, bool] = field(default_factory=lambda: MappingProxyType({}))
     # 확인된(verified) 보호자 관계: 아동 → (학급, 관계 ID)
-    guardian_children: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID]] = field(default_factory=dict)
+    guardian_children: Mapping[uuid.UUID, tuple[uuid.UUID, uuid.UUID]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
     @property
     def class_ids(self) -> frozenset[uuid.UUID]:
@@ -65,6 +71,7 @@ def load_principal(user_id: str, auth_version: int) -> Principal:
             select(User.id, User.role, User.status, User.auth_version, User.display_name).where(User.id == uid)
         ).one_or_none()
         if user is None or user.status != "active" or user.auth_version != auth_version:
+            security_event("auth_version_rejected")  # 비밀번호 변경·비활성화 이후의 기존 세션
             raise Unauthenticated()
         teacher_classes: dict[uuid.UUID, bool] = {}
         guardian_children: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID]] = {}
@@ -87,7 +94,10 @@ def load_principal(user_id: str, auth_version: int) -> Principal:
                 )
             )
             guardian_children = {r.child_id: (r.class_id, r.id) for r in rows}
-    return Principal(uid, user.role, user.auth_version, user.display_name, teacher_classes, guardian_children)
+    return Principal(
+        uid, user.role, user.auth_version, user.display_name,
+        MappingProxyType(teacher_classes), MappingProxyType(guardian_children),
+    )
 
 
 def _recheck_user(db: Session, principal: Principal, class_id: uuid.UUID) -> None:

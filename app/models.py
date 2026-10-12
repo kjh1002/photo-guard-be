@@ -236,7 +236,7 @@ class Photo(Base):
     __table_args__ = (
         UniqueConstraint("id", "class_id"),
         CheckConstraint("status IN ('active', 'blocked', 'deleting')", name="ck_photos_status"),
-        CheckConstraint(f"purpose = '{PURPOSE_CLASS_SHARE}'", name="ck_photos_purpose"),
+        CheckConstraint("purpose = 'class_share'", name="ck_photos_purpose"),  # PURPOSE_CLASS_SHARE와 같은 고정 문자열
         # 현재 버전은 반드시 같은 사진·같은 학급의 버전 (R3-F6). 버전 삭제 시 current_version_id만 NULL
         ForeignKeyConstraint(
             ["current_version_id", "id", "class_id"],

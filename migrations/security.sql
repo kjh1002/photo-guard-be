@@ -1,6 +1,6 @@
 -- 서비스별 최소 권한과 행 수준 보안 (상세설계 §8)
--- 관리자(마이그레이션·CLI) 역할로 실행한다. 서비스 역할 6개는 deploy/db-init.sh 에서 생성된다.
--- 모든 서비스 역할: NOSUPERUSER NOBYPASSRLS (db-init.sh), 아래에서 필요한 테이블·열·연산만 허용.
+-- 관리자(마이그레이션) 역할로 실행한다. 서비스 역할 6개와 svc_cli는 deploy/db-init.sh 에서 생성된다.
+-- 모든 서비스 역할과 운영 CLI 역할(svc_cli): NOSUPERUSER NOBYPASSRLS (db-init.sh), 아래에서 필요한 테이블·열·연산만 허용.
 
 CREATE SCHEMA IF NOT EXISTS sec;
 
@@ -78,9 +78,11 @@ GRANT SELECT ON dist.tokens, photo.photos, photo.photo_versions TO svc_verdict;
 -- ---------------------------------------------------------------- notification-service
 GRANT SELECT, UPDATE (read_at) ON audit.notifications TO svc_notification;
 
--- ---------------------------------------------------------------- 운영 CLI (app/cli.py, R3-F2)
--- 비밀번호 해시 읽기·감사 기록 변경·DDL 불가. 정리 작업에 필요한 삭제와 계정·학급 생성만.
-GRANT USAGE ON SCHEMA identity, consent, photo, dist, audit TO svc_cli;
+-- ---------------------------------------------------------------- 운영 CLI (app/cli.py, R3-F2·R4-F5)
+-- NOBYPASSRLS (db-init.sh). 학급 범위 작업은 학급 잠금 후 처리 학급만 app.class_ids로 설정해야 행이 보인다.
+-- 비밀번호 해시 읽기·감사 기록 변경·DDL 불가. 정리 작업에 필요한 삭제와 계정·학급 생성·종료만.
+GRANT USAGE ON SCHEMA identity, consent, photo, dist, audit, sec TO svc_cli;
+GRANT EXECUTE ON FUNCTION sec.user_id(), sec.class_ids() TO svc_cli;
 GRANT SELECT (id, login_id, role), INSERT ON identity.users TO svc_cli;
 GRANT SELECT, INSERT, UPDATE (status, lock_seq) ON identity.classes TO svc_cli;
 GRANT SELECT, INSERT, UPDATE (can_lookup_provenance) ON identity.class_teachers TO svc_cli;
@@ -90,40 +92,91 @@ GRANT SELECT, DELETE ON photo.photo_versions, photo.version_children, photo.repo
 GRANT SELECT, UPDATE (state), DELETE ON photo.objects TO svc_cli;
 GRANT SELECT, DELETE ON dist.tokens TO svc_cli;
 GRANT SELECT, DELETE ON audit.notifications TO svc_cli;
-GRANT INSERT ON audit.access_logs TO svc_cli;
 
 -- ---------------------------------------------------------------- 감사 기록: INSERT만 (변경·삭제 불가)
 GRANT INSERT ON audit.access_logs
-    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification;
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli;
 
 -- ---------------------------------------------------------------- 행 수준 보안
+-- 모든 정책은 TO로 적용 역할을 명시한다. 나열되지 않은 역할에는 정책이 없어 기본 거부 (permissive OR 결합 확대 방지).
+-- 동적 SQL 없이 테이블마다 고정 문장으로 쓴다 (시큐어코딩가이드 입력데이터검증-SQL 삽입).
 -- 학급 경계: 정확히 계산된 허용 학급 목록 밖의 행은 읽기·쓰기 모두 거부
-DO $$
-DECLARE t text;
-BEGIN
-    FOREACH t IN ARRAY ARRAY[
-        'identity.children', 'identity.guardian_links',
-        'consent.guardian_consents', 'consent.child_consent_state', 'consent.consent_events',
-        'photo.objects', 'photo.photos', 'photo.photo_versions', 'photo.version_children', 'photo.reports',
-        'dist.tokens'
-    ] LOOP
-        EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', t);
-        EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', t);
-        EXECUTE format('DROP POLICY IF EXISTS class_scope ON %s', t);
-        EXECUTE format(
-            'CREATE POLICY class_scope ON %s USING (class_id = ANY (sec.class_ids())) '
-            'WITH CHECK (class_id = ANY (sec.class_ids()))', t);
-    END LOOP;
-END $$;
+ALTER TABLE identity.children ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON identity.children;
+CREATE POLICY class_scope ON identity.children
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
 
--- 보호자 권한 계산용: 본인 관계만 조회 (class_ids 계산 전 단계)
+ALTER TABLE identity.guardian_links ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON identity.guardian_links;
+CREATE POLICY class_scope ON identity.guardian_links
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
+
+ALTER TABLE consent.guardian_consents ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON consent.guardian_consents;
+CREATE POLICY class_scope ON consent.guardian_consents
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
+
+ALTER TABLE consent.child_consent_state ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON consent.child_consent_state;
+CREATE POLICY class_scope ON consent.child_consent_state
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
+
+ALTER TABLE consent.consent_events ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON consent.consent_events;
+CREATE POLICY class_scope ON consent.consent_events
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
+
+ALTER TABLE photo.objects ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON photo.objects;
+CREATE POLICY class_scope ON photo.objects
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
+
+ALTER TABLE photo.photos ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON photo.photos;
+CREATE POLICY class_scope ON photo.photos
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
+
+ALTER TABLE photo.photo_versions ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON photo.photo_versions;
+CREATE POLICY class_scope ON photo.photo_versions
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
+
+ALTER TABLE photo.version_children ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON photo.version_children;
+CREATE POLICY class_scope ON photo.version_children
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
+
+ALTER TABLE photo.reports ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON photo.reports;
+CREATE POLICY class_scope ON photo.reports
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
+
+ALTER TABLE dist.tokens ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS class_scope ON dist.tokens;
+CREATE POLICY class_scope ON dist.tokens
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification, svc_cli
+    USING (class_id = ANY (sec.class_ids())) WITH CHECK (class_id = ANY (sec.class_ids()));
+
+-- 보호자 권한 계산용: 본인 관계만 조회 (class_ids 계산 전 단계). 운영 CLI 제외
 DROP POLICY IF EXISTS own_read ON identity.guardian_links;
 CREATE POLICY own_read ON identity.guardian_links FOR SELECT
+    TO svc_identity, svc_consent, svc_photo, svc_distribution, svc_verdict, svc_notification
     USING (guardian_id = sec.user_id());
 
--- 가입·초대 수락: 본인의 pending 관계만, 유효한 초대와 같은 학급·아동일 때만 생성
+-- 가입·초대 수락(identity-service만): 본인의 pending 관계만, 유효한 초대와 같은 학급·아동일 때만 생성
 DROP POLICY IF EXISTS invite_insert ON identity.guardian_links;
 CREATE POLICY invite_insert ON identity.guardian_links FOR INSERT
+    TO svc_identity
     WITH CHECK (
         guardian_links.guardian_id = sec.user_id()
         AND guardian_links.status = 'pending'
@@ -137,13 +190,26 @@ CREATE POLICY invite_insert ON identity.guardian_links FOR INSERT
         )
     );
 
--- 교사 알림: 수신자 본인만 조회·읽음 처리, 생성은 학급 범위 안에서만
-ALTER TABLE audit.notifications ENABLE ROW LEVEL SECURITY;
-ALTER TABLE audit.notifications FORCE ROW LEVEL SECURITY;
+-- 교사 알림: 수신자 본인만 조회·읽음 처리(notification), 생성은 학급 범위 안에서만(생성 서비스)
+ALTER TABLE audit.notifications ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS own_read ON audit.notifications;
-CREATE POLICY own_read ON audit.notifications FOR SELECT USING (recipient_user_id = sec.user_id());
+CREATE POLICY own_read ON audit.notifications FOR SELECT
+    TO svc_notification
+    USING (recipient_user_id = sec.user_id());
 DROP POLICY IF EXISTS own_update ON audit.notifications;
 CREATE POLICY own_update ON audit.notifications FOR UPDATE
+    TO svc_notification
     USING (recipient_user_id = sec.user_id()) WITH CHECK (recipient_user_id = sec.user_id());
 DROP POLICY IF EXISTS class_insert ON audit.notifications;
-CREATE POLICY class_insert ON audit.notifications FOR INSERT WITH CHECK (class_id = ANY (sec.class_ids()));
+CREATE POLICY class_insert ON audit.notifications FOR INSERT
+    TO svc_identity, svc_consent, svc_photo
+    WITH CHECK (class_id = ANY (sec.class_ids()));
+-- 운영 CLI(demo-reset): 잠금·설정한 학급의 알림만 조회·삭제
+DROP POLICY IF EXISTS cli_read ON audit.notifications;
+CREATE POLICY cli_read ON audit.notifications FOR SELECT
+    TO svc_cli
+    USING (class_id = ANY (sec.class_ids()));
+DROP POLICY IF EXISTS cli_delete ON audit.notifications;
+CREATE POLICY cli_delete ON audit.notifications FOR DELETE
+    TO svc_cli
+    USING (class_id = ANY (sec.class_ids()));

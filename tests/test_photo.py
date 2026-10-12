@@ -1,5 +1,6 @@
 """photo-service 통합시험 (상세설계 §3·§5·§10·§11·§14)."""
 
+import asyncio
 import io
 import json
 import multiprocessing
@@ -13,9 +14,12 @@ from pathlib import Path
 import pytest
 from PIL import Image
 from sqlalchemy import text
+from starlette.requests import Request
 
 from app.core import jobs
 from app.core.errors import Busy, InvalidImage
+from app.core.security import redis_client
+from app.services import photo as photo_svc
 from tests.conftest import PASSWORD, admin_engine, new_login_id
 
 STORAGE = Path(os.environ["STORAGE_DIR"])
@@ -182,6 +186,51 @@ def test_upload_leaves_no_temp_files(setup, monkeypatch, tmp_path):
     assert list(spool.iterdir()) == []
 
 
+def test_slow_upload_body_hits_total_deadline(monkeypatch):
+    """본문을 조금 보내고 멈추는 클라이언트: 전체 수신 상한에서 408로 끝나 슬롯을 계속 잡지 못한다 (R4-F6)."""
+    monkeypatch.setattr(photo_svc, "UPLOAD_DEADLINE_SECONDS", 0.3)
+    boundary = secrets.token_hex(8)
+    first = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="a"\r\n'
+             "Content-Type: image/jpeg\r\n\r\n").encode() + jpeg()[:100]
+    sent = []
+
+    async def receive():
+        if not sent:
+            sent.append(1)
+            return {"type": "http.request", "body": first, "more_body": True}
+        await asyncio.sleep(3600)  # 이후 바이트를 보내지 않는다
+
+    scope = {"type": "http", "method": "POST", "path": "/", "query_string": b"",
+             "headers": [(b"content-type", f"multipart/form-data; boundary={boundary}".encode())]}
+    started = time.monotonic()
+    with pytest.raises(photo_svc.UploadTimeout):
+        asyncio.run(photo_svc._read_upload(Request(scope, receive), photo_svc.PublishIn))
+    assert time.monotonic() - started < 5
+    assert photo_svc.UploadTimeout.status == 408
+
+
+def test_same_teacher_concurrent_upload_busy(api, world, setup):
+    """사용자당 동시 업로드 1개(모든 프로세스 공통 Redis 잠금). 다른 교사는 영향 없음 (R4-F6)."""
+    t, class_id, child = setup
+    uid = t.get("/api/identity/me").json()["user_id"]
+    held = redis_client().lock(f"upload-user:{uid}", timeout=60, thread_local=False)
+    assert held.acquire(blocking=False)  # 같은 교사의 다른 업로드가 진행 중인 상태
+    try:
+        r = upload(t, class_id, [child])
+        assert r.status_code == 503 and r.json()["code"] == "BUSY"
+        tb = api().login(world["teacher_b"])
+        assert upload(tb, world["class_b"], []).status_code == 201
+    finally:
+        held.release()
+    assert upload(t, class_id, [child]).status_code == 201
+    # 거부·성공 모두 프로세스 슬롯과 사용자 잠금을 반납했다
+    assert redis_client().exists(f"upload-user:{uid}") == 0
+    slots = [photo_svc._upload_slots.acquire(blocking=False) for _ in range(photo_svc.MAX_UPLOADS)]
+    for _ in range(sum(slots)):
+        photo_svc._upload_slots.release()
+    assert all(slots)
+
+
 # ---------------------------------------------------------------- 재게시
 
 
@@ -232,6 +281,51 @@ def test_not_my_child_requires_own_exposed_child(api, setup):
     assert other_parent.post(url, json={"kind": "not_my_child"}).status_code == 422
     assert other_parent.get(f"/api/photo/children/{child}/photos").status_code == 404
     assert count("SELECT status FROM photo.photos") == "active"
+
+
+def test_not_my_child_rechecks_own_link_under_lock(api, setup, monkeypatch):
+    """같은 반 두 아동의 보호자: 요청 시작 후 한 아동 관계가 해제되면 다른 아동 관계로 통과하지 못한다 (R4-F3)."""
+    t, class_id, child = setup
+    sibling = add_child(t, class_id, "바다")
+    g = guardian_of(api, t, class_id, child)
+    code = t.post(f"/api/identity/classes/{class_id}/invites", json={"child_id": sibling}).json()["code"]
+    assert g.post("/api/identity/invites/redeem", json={"invite_code": code}).status_code == 201
+    link = next(x for x in t.get(f"/api/identity/classes/{class_id}/guardian-links").json()
+                if x["child_id"] == sibling and x["status"] == "pending")
+    t.post(f"/api/identity/guardian-links/{link['link_id']}/decision", json={"decision": "verify"})
+    force_consent(child)
+    force_consent(sibling)
+    photo_id = _published(t, class_id, [child, sibling])
+    original_lock = photo_svc.lock_class
+
+    def revoke_then_lock(db, cid):  # 권한 계산 이후·잠금 이전에 관계 해제가 커밋된다
+        with admin_engine.begin() as conn:
+            conn.execute(text("UPDATE identity.guardian_links SET status = 'revoked' WHERE child_id = :c"),
+                         {"c": child})
+        original_lock(db, cid)
+
+    monkeypatch.setattr(photo_svc, "lock_class", revoke_then_lock)
+    r = g.post(f"/api/photo/photos/{photo_id}/reports", json={"kind": "not_my_child", "child_id": child})
+    assert r.status_code == 404
+    assert count("SELECT count(*) FROM photo.reports") == 0 and count("SELECT status FROM photo.photos") == "active"
+    monkeypatch.setattr(photo_svc, "lock_class", original_lock)
+    # 여전히 관계가 있는 아동으로는 신고 가능
+    r = g.post(f"/api/photo/photos/{photo_id}/reports", json={"kind": "not_my_child", "child_id": sibling})
+    assert r.status_code == 201
+
+
+def test_expired_photo_hidden_from_lists(api, setup):
+    """공유기간이 지나면 정리 작업 전에도 보호자 아동별 목록·교사 목록에서 즉시 사라진다 (§11, R4-F10)."""
+    t, class_id, child = setup
+    g = guardian_of(api, t, class_id, child)
+    photo_id = _published(t, class_id, [child])
+    assert [r["photo_id"] for r in g.get(f"/api/photo/children/{child}/photos").json()] == [photo_id]
+    with admin_engine.begin() as conn:
+        conn.execute(text("UPDATE photo.photos SET share_ends_at = now() - interval '1 second'"))
+    assert g.get(f"/api/photo/children/{child}/photos").json() == []
+    assert t.get(f"/api/photo/children/{child}/photos").json() == []
+    assert t.get(f"/api/photo/classes/{class_id}/photos").json() == []
+    assert count("SELECT count(*) FROM photo.photos") == 1  # 물리 삭제는 purge-expired 담당
 
 
 def test_guardian_of_other_class_cannot_report(api, world, setup):

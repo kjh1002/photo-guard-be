@@ -3,11 +3,16 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, text
+import pytest
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.models import (
+    PURPOSE_CLASS_SHARE,
+    AccessLog,
+    ChildConsentState,
     ConsentText,
+    GuardianLink,
     Notification,
     Photo,
     PhotoVersion,
@@ -16,8 +21,24 @@ from app.models import (
     VersionChild,
 )
 from tests.conftest import PASSWORD, admin_engine, new_login_id
+from tests.locks import class_locked, in_thread, wait_for_lock_waiter
 
 C = "/api/consent"
+
+# 계정 상태 강제용 고정 SQL (바인딩만 사용)
+_ACCOUNT_CHANGES = {
+    "disabled": text("UPDATE identity.users SET status = 'disabled', auth_version = auth_version + 1 WHERE id = :u"),
+    "password_changed": text("UPDATE identity.users SET auth_version = auth_version + 1 WHERE id = :u"),
+}
+
+
+def _scalar(stmt):
+    with Session(admin_engine) as db:
+        return db.execute(stmt).scalar_one()
+
+
+def _consent_logs() -> int:
+    return _scalar(select(func.count()).select_from(AccessLog).where(AccessLog.action == "consent_change"))
 
 
 def _child(t, class_id, alias):
@@ -55,8 +76,8 @@ def _photo(class_id, child, teacher_login="teacher-a"):
     cid, chid = uuid.UUID(class_id), uuid.UUID(child)
     with Session(admin_engine) as db, db.begin():
         teacher = db.execute(select(User.id).where(User.login_id == teacher_login)).scalar_one()
-        version = db.execute(text("SELECT version FROM consent.child_consent_state WHERE child_id = :c"),
-                             {"c": chid}).scalar_one()
+        version = db.execute(select(ChildConsentState.version).where(
+            ChildConsentState.child_id == chid, ChildConsentState.purpose == PURPOSE_CLASS_SHARE)).scalar_one()
         obj = StoredObject(class_id=cid, state="active")
         photo = Photo(class_id=cid, share_ends_at=datetime.now(UTC) + timedelta(days=30), created_by=teacher)
         db.add_all([obj, photo])
@@ -72,9 +93,8 @@ def _photo(class_id, child, teacher_login="teacher-a"):
 
 
 def _photo_row(photo_id):
-    with admin_engine.connect() as conn:
-        return conn.execute(text("SELECT status, blocked_reason, revision FROM photo.photos WHERE id = :p"),
-                            {"p": photo_id}).one()
+    with Session(admin_engine) as db:
+        return db.execute(select(Photo.status, Photo.blocked_reason, Photo.revision).where(Photo.id == photo_id)).one()
 
 
 def test_current_text(api, world):
@@ -173,9 +193,8 @@ def test_withdrawal_blocks_photo_and_notifies_teachers(api, world):
     assert _photo_row(photo_b).status == "active"  # 다른 아동 사진은 영향 없음
     with Session(admin_engine) as db:
         notes = db.execute(select(Notification.kind, Notification.photo_id, Notification.child_id)).all()
-        logs = db.execute(text("SELECT count(*) FROM audit.access_logs WHERE action = 'consent_change'")).scalar()
     assert [(n.kind, n.photo_id, str(n.child_id)) for n in notes] == [("consent_withdrawn", photo_a, a)]
-    assert logs == 3
+    assert _consent_logs() == 3
 
     # 재동의는 차단된 사진을 되살리지 않고, 아동 동의 버전은 사진 스냅샷과 달라진다 (I2)
     regrant = _put(g, a, True).json()
@@ -194,8 +213,8 @@ def test_link_verify_blocks_photo_and_regrant_does_not_revive(api, world):
     assert _photo_row(photo).status == "blocked"
     assert _put(g2, a, True).json()["effective"] is True
     assert _photo_row(photo).status == "blocked"
-    with admin_engine.connect() as conn:
-        assert conn.execute(text("SELECT kind FROM audit.notifications")).scalars().all() == ["consent_withdrawn"]
+    with Session(admin_engine) as db:
+        assert db.execute(select(Notification.kind)).scalars().all() == ["consent_withdrawn"]
 
 
 def test_repeated_same_value_is_noop(api, world):
@@ -225,11 +244,28 @@ def test_guardian_response_hides_other_guardian_and_history_order(api, world):
     assert [h["version"] for h in hist] == sorted((h["version"] for h in hist), reverse=True)
     assert all(set(h) == {"kind", "after_effective", "version", "created_at", "actor"} for h in hist)
     # 타 보호자 식별 정보(이름·사용자 ID·관계 ID) 누출 없음
-    with admin_engine.connect() as conn:
-        g2_id = conn.execute(text("SELECT id FROM identity.users WHERE display_name = '아빠비밀이름'")).scalar_one()
-        g2_link = conn.execute(text("SELECT id FROM identity.guardian_links WHERE guardian_id = :g"),
-                               {"g": g2_id}).scalar_one()
+    g2_id = _scalar(select(User.id).where(User.display_name == "아빠비밀이름"))
+    g2_link = _scalar(select(GuardianLink.id).where(GuardianLink.guardian_id == g2_id))
     assert "아빠비밀이름" not in r.text and str(g2_id) not in r.text and str(g2_link) not in r.text
     # 담임은 관계 ID로 대조할 수 있다
     th = t.get(f"{C}/children/{a}").json()
     assert th["my_grant"] is None and th["history"][0]["guardian_link_id"] == str(g2_link)
+
+
+@pytest.mark.parametrize("change", sorted(_ACCOUNT_CHANGES))
+def test_account_change_while_waiting_for_class_lock_refuses_consent_change(api, world, change):
+    """요청 인증 후 계정 비활성화·비밀번호 변경이 커밋되면 동의를 바꾸지 않는다 (R4-F3).
+    다른 연결이 학급 잠금을 쥔 동안 요청이 lock_class에서 기다리게 하고, 그 사이 계정 변경을 커밋한다."""
+    t = api().login(world["teacher_a"])
+    a, code = _child(t, world["class_a"], "가")
+    g = _guardian(api, t, world["class_a"], code)
+    text_id = _text_id(g)
+    me = uuid.UUID(g.get("/api/identity/me").json()["user_id"])
+    logs = _consent_logs()
+    with class_locked(world["class_a"]) as conn:
+        result = in_thread(lambda: _put(g, a, True, text_id))
+        wait_for_lock_waiter("svc_consent")
+        conn.execute(_ACCOUNT_CHANGES[change], {"u": me})
+    assert result().status_code == 404
+    assert _consent_logs() == logs
+    assert t.get(f"{C}/children/{a}").json()["history"][0]["kind"] != "grant"

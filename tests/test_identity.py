@@ -1,8 +1,14 @@
+import logging
+import secrets
 import threading
 
 from sqlalchemy import text
 
-from tests.conftest import ORIGIN, PASSWORD, admin_engine, new_login_id
+from tests.conftest import APPS, ORIGIN, PASSWORD, admin_engine, new_login_id
+
+
+def _wrong() -> str:
+    return secrets.token_urlsafe(12)  # 시험마다 새로 만드는 틀린 비밀번호
 
 
 def _teacher(api, world, who="teacher_a"):
@@ -33,14 +39,14 @@ def test_login_logout_and_session_required(api, world):
 
 
 def test_login_failure_is_uniform(api, world):
-    a = api().post("/api/identity/login", json={"login_id": "teacher-a", "password": "wrong-password"})
-    b = api().post("/api/identity/login", json={"login_id": "no-such-user", "password": "wrong-password"})
+    a = api().post("/api/identity/login", json={"login_id": "teacher-a", "password": _wrong()})
+    b = api().post("/api/identity/login", json={"login_id": "no-such-user", "password": _wrong()})
     assert a.status_code == b.status_code == 401
     assert a.json() == b.json()
 
 
 def test_login_rate_limited_per_login_id(api, world):
-    codes = [api().post("/api/identity/login", json={"login_id": "teacher-b", "password": "x"}).status_code
+    codes = [api().post("/api/identity/login", json={"login_id": "teacher-b", "password": _wrong()}).status_code
              for _ in range(6)]
     assert codes[-1] == 429
 
@@ -144,27 +150,72 @@ def test_auth_version_change_invalidates_sessions(api, world):
 
 
 def test_only_allowlisted_routes_are_public(api, world):
-    from app.core.app_factory import is_public
-    from app.services.identity import router
+    """6개 서비스 전체: 공개 라우트는 health와 identity의 login·register뿐, 나머지는 익명이면 401/403."""
+    import re
 
-    public = {r.path for r in router.routes if is_public(r)}
-    assert public == {"/login", "/register"}  # 공개 엔드포인트 허용 목록
+    from app.core.app_factory import is_public
+    from app.services import (
+        consent,
+        distribution,
+        identity,
+        notification,
+        photo,
+        verdict,
+    )
+
+    modules = {"identity": identity, "consent": consent, "photo": photo, "distribution": distribution,
+               "verdict": verdict, "notification": notification}
+    assert set(modules) == set(APPS)
+    allowed = {f"/api/{svc}/health" for svc in APPS} | {"/api/identity/login", "/api/identity/register"}
+    public, checked = set(), 0
     anon = api()
-    for route in router.routes:
-        path = "/api/identity" + route.path
-        if is_public(route):
-            continue
-        for method in getattr(route, "methods", set()) - {"HEAD"}:
-            url = path.replace("{class_id}", world["class_a"]).replace("{link_id}", world["class_a"]).replace(
-                "{invite_id}", world["class_a"])
-            r = anon.client.request(method, url, headers={"Origin": ORIGIN})
-            assert r.status_code in (401, 403), (method, path, r.status_code)
+    for svc, module in modules.items():
+        health = [r for r in APPS[svc].app.routes if getattr(r, "path", "") == f"/api/{svc}/health"]
+        for route, path in [*((r, r.path) for r in health),
+                            *((r, f"/api/{svc}{r.path}") for r in module.router.routes)]:
+            if is_public(route):
+                public.add(path)
+                continue
+            url = re.sub(r"\{[a-z_]+\}", world["class_a"], path)  # 경로 변수에는 형식만 맞는 UUID
+            for method in getattr(route, "methods", set()) - {"HEAD"}:
+                r = anon.client.request(method, url, headers={"Origin": ORIGIN})
+                assert r.status_code in (401, 403), (method, path, r.status_code)
+                checked += 1
+    assert public == allowed  # 공개 엔드포인트 허용 목록
+    assert checked > 20
+
+
+def test_validation_errors_never_echo_client_field_names(api, world):
+    """임의 키 이름·대문자 키는 'field'로 바뀐다. 직접 만든 RequestValidationError도 같은 처리 (R4-F9)."""
+    from fastapi import APIRouter
+    from fastapi.exceptions import RequestValidationError
+    from fastapi.testclient import TestClient
+
+    from app.core.app_factory import create_app, public
+
+    r = api().post("/api/identity/login", json={"login_id": "teacher-a", "password": PASSWORD,
+                                                "evil_key": 1, "SECRET_NAME": 2})
+    assert r.status_code == 422 and r.json()["fields"] == ["body.field", "body.field"]
+
+    router = APIRouter()
+
+    @router.post("/manual")
+    @public
+    def manual():
+        raise RequestValidationError([{"loc": ("body", "SECRET_FIELD_NAME")}, {"loc": ("body", "items", 3)},
+                                      {"no_loc": True}])
+
+    client = TestClient(create_app("zzcheck", [router]), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    r = client.post("/api/zzcheck/manual")
+    assert r.status_code == 422 and "SECRET" not in r.text
+    assert r.json()["fields"] == ["body.field", "body.items.3", ""]
 
 
 def test_error_responses_have_security_headers_and_no_echo(api, world):
-    r = api().post("/api/identity/login", json={"login_id": "<script>", "password": "secret-value"})
+    secret = _wrong()
+    r = api().post("/api/identity/login", json={"login_id": "<script>", "password": secret})
     assert r.status_code == 422
-    assert "secret-value" not in r.text and "<script>" not in r.text
+    assert secret not in r.text and "<script>" not in r.text
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["cache-control"] == "no-store, private"
 
@@ -210,7 +261,76 @@ def test_teacher_unassigned_while_waiting_for_lock_cannot_decide(api, world, mon
         assert conn.execute(text("SELECT status FROM identity.guardian_links")).scalar() == "pending"
 
 
-def test_oversized_body_is_413(api, world):
-    r = api().post("/api/identity/login", content=b"x" * (11 * 1024 * 1024 + 10),
-                   headers={"Content-Type": "application/json"})
+def test_oversized_json_is_413_before_auth_and_origin(api, world):
+    """JSON 본문은 실제 수신 16KiB까지만, 인증·Origin 검사보다 먼저 차단된다 (R4-F2)."""
+    body = b'{"login_id": "teacher-a", "password": "' + b"a" * (20 * 1024) + b'"}'
+    anon = api().client
+    del anon.headers["Origin"]  # Origin 없이도 본문 상한이 먼저 적용된다
+    r = anon.post("/api/identity/login", content=body, headers={"Content-Type": "application/json"})
     assert r.status_code == 413 and r.json()["code"] == "TOO_LARGE"
+    # photo 서비스도 multipart가 아니면 같은 상한 (업로드만 11MiB)
+    r = api().client.post(f"/api/photo/photos/{world['class_a']}/reports", content=body,
+                          headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+    # multipart 예외는 photo 서비스에만 적용된다
+    r = api().post("/api/identity/login", content=b"x" * (20 * 1024),
+                   headers={"Content-Type": "multipart/form-data; boundary=x"})
+    assert r.status_code == 413
+
+
+def test_password_change_rotates_session_and_invalidates_others(api, world):
+    t = _teacher(api, world)
+    other = _teacher(api, world)  # 다른 기기의 세션
+    old_cookie = t.client.cookies.get("__Host-pg_session")
+    new_password = secrets.token_urlsafe(16)
+    r = t.post("/api/identity/password", json={"current_password": PASSWORD, "new_password": new_password})
+    assert r.status_code == 200
+    assert t.client.cookies.get("__Host-pg_session") != old_cookie  # 새 세션 ID
+    assert t.get("/api/identity/me").status_code == 200
+    assert other.get("/api/identity/me").status_code == 401  # auth_version 증가로 기존 세션 무효
+    stale = api()
+    stale.client.cookies.set("__Host-pg_session", old_cookie)
+    assert stale.get("/api/identity/me").status_code == 401  # 이전 세션 ID 폐기
+    assert api().post("/api/identity/login", json={"login_id": world["teacher_a"], "password": PASSWORD}).status_code == 401
+    api().login(world["teacher_a"], new_password)
+
+
+def test_password_change_rejects_wrong_current_and_weak_new(api, world):
+    t = _teacher(api, world)
+    r = t.post("/api/identity/password", json={"current_password": _wrong(), "new_password": secrets.token_urlsafe(16)})
+    assert r.status_code == 400 and r.json()["code"] == "WRONG_PASSWORD"
+    weak = [
+        "".join(secrets.choice("0123456789") for _ in range(12)),  # 숫자만
+        "".join(secrets.choice("abc") for _ in range(12)),         # 서로 다른 문자 3개 이하
+        secrets.token_hex(3) + world["teacher_a"],                 # 아이디 포함
+    ]
+    for new in weak:
+        r = t.post("/api/identity/password", json={"current_password": PASSWORD, "new_password": new})
+        assert r.status_code == 422 and r.json()["code"] == "WEAK_PASSWORD", new
+    assert t.get("/api/identity/me").status_code == 200  # 실패한 변경은 세션에 영향 없음
+    api().login(world["teacher_a"])  # 기존 비밀번호 유지
+
+
+def test_password_change_requires_session_and_csrf(api, world):
+    body = {"current_password": PASSWORD, "new_password": secrets.token_urlsafe(16)}
+    assert api().post("/api/identity/password", json=body).status_code == 401
+    t = _teacher(api, world)
+    assert t.post("/api/identity/password", json=body, headers={"X-CSRF-Token": "bad"}).status_code == 403
+
+
+def test_security_events_are_logged_without_secrets(api, world, caplog):
+    logger = logging.getLogger("photoguard")
+    logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.WARNING, logger="photoguard"):
+            for _ in range(6):
+                api().post("/api/identity/login", json={"login_id": "teacher-b", "password": PASSWORD + "x"})
+            api().client.post("/api/identity/login", json={"login_id": "teacher-b", "password": PASSWORD},
+                              headers={"Origin": "https://evil.example"})
+    finally:
+        logger.removeHandler(caplog.handler)
+    events = [r.getMessage() for r in caplog.records if r.getMessage().startswith("security_event")]
+    assert "security_event kind=rate_limited route=identity/login bucket=login-id" in events
+    assert "security_event kind=origin_rejected route=identity/login" in events
+    assert any(e.startswith("security_event kind=login_failed route=identity/login subject=") for e in events)
+    assert not any("teacher-b" in e or PASSWORD in e for e in events)

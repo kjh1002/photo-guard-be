@@ -18,6 +18,7 @@ TOKEN_BYTES = 8
 THUMB_LONG_SIDE = 480
 STORED_LONG_SIDE = 2048  # 저장본은 정규화 단계에서 이미 긴 변 ≤ 2048 (상세설계 §10-6)
 JPEG_QUALITY = 88
+MIN_FONT_PX = 12  # 번호 판독 하한. 이보다 작게 줄이지 않는다
 
 # 대시 없는 16자리 또는 XXXX-XXXX-XXXX-XXXX만 허용. ASCII 16진만 (전각 숫자 등 거부)
 _TOKEN_RE = re.compile(r"[0-9A-F]{16}|[0-9A-F]{4}(?:-[0-9A-F]{4}){3}", re.IGNORECASE)
@@ -55,6 +56,24 @@ def assert_no_metadata(jpeg: bytes) -> None:
         raise MarkingError("metadata segment present") from exc
 
 
+def _layout(w: int, h: int, label: str):
+    """번호 상자 배치를 계산한다. 반환: (캔버스 크기, 상자 (x0, y0, x1, y1), 글자 원점, 글꼴).
+
+    판독 가능한 최소 글꼴(MIN_FONT_PX)로도 상자가 사진 안에 들어가지 않으면 사진을 줄이거나 번호를 자르지 않고
+    아래쪽에 번호 띠를 덧붙인다 → 허용되는 모든 크기에서 번호 전체가 출력 안에 있다 (R4-F8).
+    """
+    font = ImageFont.load_default(size=max(MIN_FONT_PX, max(w, h) // 40))
+    left, top, right, bottom = font.getbbox(label)
+    pad = max(4, (bottom - top) // 3)
+    box_w, box_h = right - left + 2 * pad, bottom - top + 2 * pad
+    if box_w + 2 * pad <= w and box_h + 2 * pad <= h:
+        canvas, x0, y0 = (w, h), w - box_w - pad, h - box_h - pad  # 우하단 (상세설계 §6)
+    else:
+        cw = max(w, box_w)
+        canvas, x0, y0 = (cw, h + box_h), cw - box_w, h
+    return canvas, (x0, y0, x0 + box_w, y0 + box_h), (x0 + pad - left, y0 + pad - top), font
+
+
 def render(jpeg: bytes, token: bytes, size: Literal["thumb", "full"]) -> bytes:
     """저장된 공통본에 수령자 배포번호를 픽셀로 새겨 새 JPEG를 만든다."""
     label = format_token(token)
@@ -70,16 +89,15 @@ def render(jpeg: bytes, token: bytes, size: Literal["thumb", "full"]) -> bytes:
     if size == "thumb":
         img.thumbnail((THUMB_LONG_SIDE, THUMB_LONG_SIDE))
 
-    w, h = img.size
-    font = ImageFont.load_default(size=max(12, max(w, h) // 40))
+    (cw, ch), (x0, y0, x1, y1), origin, font = _layout(*img.size, label)
+    if (cw, ch) != img.size:
+        canvas = Image.new("RGB", (cw, ch), (0, 0, 0))
+        canvas.paste(img, (0, 0))
+        img = canvas
     draw = ImageDraw.Draw(img)
-    left, top, right, bottom = draw.textbbox((0, 0), label, font=font)
-    pad = max(4, (bottom - top) // 3)
-    box_w, box_h = right - left + 2 * pad, bottom - top + 2 * pad
-    x0, y0 = max(0, w - box_w - pad), max(0, h - box_h - pad)
     # 대비되는 배경 상자 위에 번호를 새긴다 (CSS 덧씌우기 아님, 기획서 2.3)
-    draw.rectangle((x0, y0, x0 + box_w, y0 + box_h), fill=(0, 0, 0))
-    draw.text((x0 + pad - left, y0 + pad - top), label, font=font, fill=(255, 255, 255))
+    draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=(0, 0, 0))
+    draw.text(origin, label, font=font, fill=(255, 255, 255))
 
     out = io.BytesIO()
     img.save(out, "JPEG", quality=JPEG_QUALITY)

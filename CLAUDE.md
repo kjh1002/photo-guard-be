@@ -24,5 +24,5 @@
 - 기획서의 6개 서비스(identity·consent·photo·distribution·verdict·notification)는 `app/` 아래 모듈로 시작한다.
 - 보안 관련 구현에는 근거 항목을 주석으로 남긴다. 예: `# 시큐어코딩가이드 입력데이터검증-SQL 삽입`
 - 새 의존성은 `requirements*.txt`에 버전 고정(`==`), 라이선스 확인 (공급망 가이드라인).
-- 커밋 전: `.venv/bin/pytest -q && .venv/bin/bandit -q -r app && .venv/bin/pip-audit -r requirements.txt`
+- 커밋 전: `./scripts/check.sh` (시험 전용 DB 필수: `PG_TEST_DB=photoguard_tN REDIS_TEST_DB=N`). 의존성 변경 시 `requirements.lock` 재생성(Dockerfile 주석)
 - 시스템 구성도: `docs/구성도/`

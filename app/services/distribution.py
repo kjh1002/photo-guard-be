@@ -4,13 +4,16 @@
 공통본을 그대로 돌려주는 코드 경로는 없다. 모든 이미지 응답은 render()와 최종 승인 커밋을 거친다.
 """
 
+import asyncio
+import logging
 import threading
 import uuid
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import AsyncIterator, Iterable
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from psycopg.errors import UniqueViolation
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -36,14 +39,17 @@ from photoguard.marking import MarkingError, new_token, render
 
 router = APIRouter()
 Auth = Annotated[Principal, Depends(current_principal)]
+log = logging.getLogger("photoguard")
 
 # 렌더 동시 실행 프로세스당 4개, 비대기 획득 → 초과 즉시 503 (상세설계 §10-7, 시큐어코딩가이드 코드오류-자원 고갈).
 # 동기 엔드포인트는 스레드풀에서 실행되므로 클라이언트가 끊겨도 렌더가 끝날 때까지 슬롯을 점유한다.
 _RENDER_SLOTS = threading.BoundedSemaphore(4)
+# 진행 중인 이미지 응답(렌더 전 ~ 본문 전송 완료) 프로세스당 16개, 비대기 획득 → 초과 즉시 503.
+# 느린 수신자에게 보내는 중인 배포본 버퍼까지 상한에 포함한다 (R4-F6, 시큐어코딩가이드 코드오류-자원 고갈)
+_SEND_SLOTS = threading.BoundedSemaphore(16)
+_SEND_CHUNK = 64 * 1024
+_SEND_DEADLINE_S = 30.0  # 응답 시작부터 마지막 바이트까지 전체 상한 (느린 수신자 점유 차단)
 _TOKEN_ATTEMPTS = 3
-
-# 시험용 훅: ③ 렌더링과 ④ 최종 승인 사이에 경쟁 상태를 강제로 끼워 넣는다 (상세설계 §5 경쟁 시험)
-_before_approve: Callable[[], None] | None = None
 
 _IMAGE_HEADERS = {
     "Cache-Control": "no-store, private",
@@ -110,6 +116,50 @@ def album(class_id: uuid.UUID, p: Auth) -> list[dict]:
     ]
 
 
+class _ImageResponse(StreamingResponse):
+    """승인 커밋이 끝난 배포본을 고정 크기 조각으로 보낸다. 전송 슬롯은 전송 완료·끊김·시간 초과 어느 경우든
+    이 응답이 끝날 때 반환한다 (R4-F6). 전체 전송 시간은 _SEND_DEADLINE_S로 제한한다."""
+
+    def __init__(self, jpeg: bytes):
+        super().__init__(self._chunks(jpeg), media_type="image/jpeg", headers=_IMAGE_HEADERS)
+
+    @staticmethod
+    async def _chunks(jpeg: bytes) -> AsyncIterator[memoryview]:
+        view = memoryview(jpeg)
+        for i in range(0, len(view), _SEND_CHUNK):
+            yield view[i : i + _SEND_CHUNK]
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            async with asyncio.timeout(_SEND_DEADLINE_S):
+                await super().__call__(scope, receive, send)
+        except TimeoutError:
+            # 이미 헤더를 보냈으므로 오류 본문 없이 연결을 끊는다. 승인 기록은 그대로 남는다 (상세설계 §5 보장 범위)
+            log.warning("image send deadline exceeded")
+        finally:
+            _SEND_SLOTS.release()
+
+
+def _existing_token(db: Session, p: Principal, class_id: uuid.UUID, photo_id: uuid.UUID,
+                    version_id: uuid.UUID) -> tuple[uuid.UUID, bytes] | None:
+    """같은 (버전, 수령자, 목적)으로 이미 승인된 발급 행이 있으면 재사용한다.
+    요청마다 행이 쌓이는 것을 막고(OWASP A04 자원 증가), 같은 수령자에게는 같은 번호가 보인다 (상세설계 §6)."""
+    row = db.execute(
+        select(DistToken.id, DistToken.token)
+        .where(
+            DistToken.class_id == class_id,
+            DistToken.photo_id == photo_id,
+            DistToken.version_id == version_id,
+            DistToken.recipient_user_id == p.user_id,
+            DistToken.purpose == PURPOSE_CLASS_SHARE,
+            DistToken.approved_at.is_not(None),
+        )
+        .order_by(DistToken.approved_at)
+        .limit(1)
+    ).one_or_none()
+    return None if row is None else (row.id, row.token)
+
+
 def _issue_token(p: Principal, class_id: uuid.UUID, photo_id: uuid.UUID, version_id: uuid.UUID) -> tuple[uuid.UUID, bytes]:
     """② 발급 행 생성. 수령자는 세션 주체로만 정한다. 토큰 유일 제약 위반 시에만 새 트랜잭션으로 재시도."""
     for _ in range(_TOKEN_ATTEMPTS):
@@ -146,9 +196,21 @@ def _render_marked(object_id: uuid.UUID, token: bytes, size: Literal["thumb", "f
 
 
 @router.get("/photos/{photo_id}/image")
-def image(photo_id: uuid.UUID, p: Auth, size: Literal["thumb", "full"] = "thumb") -> Response:
+def image(photo_id: uuid.UUID, p: Auth, size: Literal["thumb", "full"] = "thumb") -> StreamingResponse:
     rate_limit("image", str(p.user_id), 300, 600)
+    if not _SEND_SLOTS.acquire(blocking=False):
+        raise Busy()
+    response = None
+    try:
+        # ⑤ 승인 커밋이 끝난 뒤에만 전송 (I3). 이후 슬롯 반환은 _ImageResponse가 전송을 마칠 때 한다
+        response = _ImageResponse(_approved_image(photo_id, p, size))
+        return response
+    finally:
+        if response is None:  # 거부·오류: 바이트 없이 슬롯만 반환
+            _SEND_SLOTS.release()
 
+
+def _approved_image(photo_id: uuid.UUID, p: Principal, size: Literal["thumb", "full"]) -> bytes:
     # ① 짧은 읽기 트랜잭션: 학급은 요청이 아니라 사진 행에서 정한다. 버전을 확정한다
     with transaction(p) as db:
         photo = db.execute(
@@ -172,17 +234,18 @@ def image(photo_id: uuid.UUID, p: Auth, size: Literal["thumb", "full"] = "thumb"
         ).scalar_one_or_none()
         if object_id is None or version_id not in _allowed_versions(db, class_id, [version_id]):
             raise NotFound()
+        existing = _existing_token(db, p, class_id, photo_id, version_id)
 
-    # ② 발급 행 (미승인 상태 — 출처 조회 대상 아님)
-    token_id, token = _issue_token(p, class_id, photo_id, version_id)
+    # ② 발급 행 (미승인 상태 — 출처 조회 대상 아님). 이미 승인된 행이 있으면 재사용
+    reused = existing is not None
+    token_id, token = existing if reused else _issue_token(p, class_id, photo_id, version_id)
 
     # ③ 잠금 없이 렌더링
     jpeg = _render_marked(object_id, token, size)
 
-    if _before_approve is not None:
-        _before_approve()
-
     # ④ 새 트랜잭션: 학급 잠금 → 잠금 아래 재조회 → 조건부 승인. 실패 시 버퍼는 버려진다 (I1·I3·I4)
+    # 만료는 트랜잭션 시작 시각(now())이 아니라 잠금을 얻은 뒤의 실제 시각(clock_timestamp())으로 판정한다 (R4-F4)
+    not_expired = Photo.share_ends_at > func.clock_timestamp()
     with transaction(p) as db:
         lock_class(db, class_id)
         recheck_recipient(db, p, class_id)
@@ -192,21 +255,30 @@ def image(photo_id: uuid.UUID, p: Auth, size: Literal["thumb", "full"] = "thumb"
                 Photo.class_id == class_id,
                 Photo.status == "active",
                 Photo.current_version_id == version_id,
-                Photo.share_ends_at > func.now(),
+                not_expired,
             )
         ).first()
         if still_current is None or version_id not in _allowed_versions(db, class_id, [version_id]):
             raise NotFound()
-        approved = db.execute(
-            update(DistToken)
-            .where(DistToken.id == token_id, DistToken.approved_at.is_(None))
-            .values(approved_at=func.now())
-        ).rowcount
+        if reused:
+            # 재사용: 승인 UPDATE는 없지만 위의 재검사를 모두 통과해야 하고, 승인 행이 지금도 있어야 한다
+            approved = db.execute(
+                select(func.count()).select_from(DistToken)
+                .where(DistToken.id == token_id, DistToken.approved_at.is_not(None))
+            ).scalar_one()
+        else:
+            approved = db.execute(
+                update(DistToken)
+                .where(
+                    DistToken.id == token_id,
+                    DistToken.approved_at.is_(None),
+                    select(Photo.id).where(Photo.id == photo_id, Photo.class_id == class_id, not_expired).exists(),
+                )
+                .values(approved_at=func.clock_timestamp())
+            ).rowcount
         if approved != 1:
             raise NotFound()
-
-    # ⑤ 승인 커밋이 끝난 뒤에만 전송 (I3)
-    return Response(content=jpeg, media_type="image/jpeg", headers=_IMAGE_HEADERS)
+    return jpeg
 
 
 app = create_app("distribution", [router])

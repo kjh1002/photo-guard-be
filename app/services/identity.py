@@ -3,8 +3,6 @@
 보안 근거: 상세설계 §3(권한), §5(잠금), §7(관계 전이), §9(세션·초대).
 """
 
-import hashlib
-import hmac
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -26,9 +24,11 @@ from app.core.security import (
     create_session,
     destroy_session,
     hash_password,
+    keyed_hash,
     load_session,
     password_policy_ok,
     rate_limit,
+    security_event,
     verify_password,
 )
 from app.models import (
@@ -87,8 +87,19 @@ class DecisionIn(Strict):
     decision: Literal["verify", "reject", "revoke"]
 
 
+class PasswordChangeIn(Strict):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
 class WeakPassword(AppError):
-    status, code, message = 422, "WEAK_PASSWORD", "비밀번호는 10자 이상이고 아이디를 포함하지 않아야 해요."
+    status, code, message = 422, "WEAK_PASSWORD", (
+        "비밀번호는 10자 이상, 서로 다른 문자 4개 이상이고 숫자로만 이뤄지거나 아이디를 포함하면 안 돼요."
+    )
+
+
+class WrongPassword(AppError):
+    status, code, message = 400, "WRONG_PASSWORD", "현재 비밀번호를 확인해 주세요."
 
 
 class InvalidInvite(AppError):
@@ -105,8 +116,7 @@ class LoginIdTaken(AppError):
 
 def _invite_hash(code: str) -> bytes:
     normalized = code.replace("-", "").strip().upper()
-    pepper = get_settings().invite_pepper.get_secret_value().encode()
-    return hmac.new(pepper, normalized.encode(), hashlib.sha256).digest()
+    return keyed_hash("invite", normalized, get_settings().invite_pepper.get_secret_value())
 
 
 def _now() -> datetime:
@@ -177,6 +187,9 @@ def login(body: LoginIn, request: Request, response: Response) -> dict[str, bool
     # 없는 계정도 같은 비용의 검증을 수행하고 같은 오류를 낸다
     ok = verify_password(user.password_hash if user else None, body.password)
     if not ok or user is None or user.status != "active":
+        # 로그인 ID 원문 대신 키 있는 해시 일부만 기록 (반복 시도 추적용)
+        subject = keyed_hash("log", body.login_id.lower(), get_settings().session_pepper.get_secret_value())
+        security_event("login_failed", subject=subject.hex()[:16])
         raise Unauthenticated("아이디 또는 비밀번호를 확인해 주세요.")
     with transaction() as db:
         # 검증 사이에 비밀번호 변경·비활성화가 있었다면 이전 인증 결과로 세션을 만들지 않는다 (R2-5)
@@ -191,6 +204,36 @@ def login(body: LoginIn, request: Request, response: Response) -> dict[str, bool
 @router.post("/logout")
 def logout(request: Request, response: Response, _: Auth) -> dict[str, bool]:
     destroy_session(response, request.state.session)
+    return {"ok": True}
+
+
+@router.post("/password")
+def change_password(body: PasswordChangeIn, request: Request, response: Response, p: Auth) -> dict[str, bool]:
+    """비밀번호 변경 (OWASP A07): 현재 비밀번호 확인 → 해시·auth_version+1을 한 트랜잭션으로 갱신 →
+    모든 기존 세션 무효화 후 현재 기기에 새 세션 발급 (상세설계 §9)."""
+    rate_limit("password", str(p.user_id), 5, 900)
+    with transaction(p) as db:
+        # 사용자 행을 잠가 동시 변경·비활성화와 직렬화한다
+        user = db.execute(
+            select(User.login_id, User.password_hash, User.status, User.auth_version)
+            .where(User.id == p.user_id)
+            .with_for_update()
+        ).one_or_none()
+        if user is None or user.status != "active" or user.auth_version != p.auth_version:
+            raise Unauthenticated()
+        if not verify_password(user.password_hash, body.current_password):
+            security_event("password_change_failed")
+            raise WrongPassword()
+        if not password_policy_ok(body.new_password, user.login_id):
+            raise WeakPassword()
+        new_version = user.auth_version + 1
+        db.execute(
+            update(User)
+            .where(User.id == p.user_id)
+            .values(password_hash=hash_password(body.new_password), auth_version=new_version)
+        )
+    destroy_session(response, request.state.session)  # 세션 고정 방지: 새 세션 ID 발급
+    create_session(response, str(p.user_id), new_version)
     return {"ok": True}
 
 
