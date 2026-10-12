@@ -21,6 +21,12 @@ from app.core.errors import AppError, TooLarge, Unauthenticated
 from app.core.security import UNSAFE_METHODS, check_csrf, check_origin, load_session
 
 log = logging.getLogger("photoguard")
+if not log.handlers:  # 앱 로그만 출력한다. Uvicorn access log는 끈다(쿼리스트링 기록, R3-F3)
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.addHandler(_handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False
 
 MAX_BODY_BYTES = 11 * 1024 * 1024  # 파일 10MiB + multipart 부가 데이터 (상세설계 §10)
 
@@ -58,7 +64,8 @@ class SecurityMiddleware:
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > MAX_BODY_BYTES:
-                    raise TooLarge()  # 앱의 AppError 처리기가 413으로 응답
+                    # 본문 파싱 중 일반 예외는 400으로 바뀌므로 HTTPException(413)으로 올린다 (R3)
+                    raise StarletteHTTPException(status_code=413)
             return message
 
         async def send_with_headers(message):
@@ -114,7 +121,8 @@ def current_principal(request: Request) -> Principal:
 def create_app(name: str, routers: list[APIRouter]) -> FastAPI:
     debug = get_settings().app_debug
 
-    async def _enforce(request: Request) -> None:
+    # 동기 Redis·DB 호출을 하므로 일반 def → FastAPI가 스레드풀에서 실행 (이벤트 루프 차단 방지, R3-F7)
+    def _enforce(request: Request) -> None:
         unsafe = request.method in UNSAFE_METHODS
         if is_public(request.scope.get("route")):
             if unsafe:
@@ -153,11 +161,18 @@ def create_app(name: str, routers: list[APIRouter]) -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError):
         # 입력값을 되돌려주지 않고 필드 위치만 반환한다 (상세설계 §12)
-        fields = [".".join(str(p) for p in e.get("loc", ())) for e in exc.errors()]
+        # 허용되지 않은 임의 키 이름은 되돌려주지 않는다 (R3 입력 에코)
+        fields = [
+            "extra" if e.get("type") == "extra_forbidden" else ".".join(str(p) for p in e.get("loc", ()))
+            for e in exc.errors()
+        ]
         return JSONResponse({"code": "INVALID_INPUT", "message": "입력값을 확인해 주세요.", "fields": fields}, status_code=422)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(request: Request, exc: StarletteHTTPException):
+        if exc.status_code == 413:
+            err = TooLarge()
+            return JSONResponse({"code": err.code, "message": err.message}, status_code=413)
         code = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(exc.status_code, "BAD_REQUEST")
         return JSONResponse({"code": code, "message": "요청을 처리할 수 없어요."}, status_code=exc.status_code)
 

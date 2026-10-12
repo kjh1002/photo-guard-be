@@ -145,7 +145,7 @@ def test_auth_version_change_invalidates_sessions(api, world):
 
 def test_only_allowlisted_routes_are_public(api, world):
     from app.core.app_factory import is_public
-    from app.services.identity import app, router
+    from app.services.identity import router
 
     public = {r.path for r in router.routes if is_public(r)}
     assert public == {"/login", "/register"}  # 공개 엔드포인트 허용 목록
@@ -167,3 +167,50 @@ def test_error_responses_have_security_headers_and_no_echo(api, world):
     assert "secret-value" not in r.text and "<script>" not in r.text
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["cache-control"] == "no-store, private"
+
+
+def test_csrf_token_missing_and_origin_missing_rejected(api, world):
+    t = _teacher(api, world)
+    url = f"/api/identity/classes/{world['class_a']}/children"
+    assert t.client.post(url, json={"alias": "a"}, headers={"Origin": ORIGIN}).status_code == 403  # 토큰 없음
+    no_origin = {k: v for k, v in t.client.headers.items() if k.lower() != "origin"}
+    t.client.headers.clear()
+    t.client.headers.update(no_origin)
+    assert t.client.post(url, json={"alias": "a"}, headers={"X-CSRF-Token": t.csrf}).status_code == 403
+    # Origin이 없으면 Referer의 origin으로 판정
+    r = t.client.post(url, json={"alias": "a"}, headers={"X-CSRF-Token": t.csrf, "Referer": ORIGIN + "/album?x=1"})
+    assert r.status_code == 201
+
+
+def test_register_does_not_reveal_existing_login_id_without_valid_invite(api, world):
+    existing = _register(api, "ZZZZZZZZZZ", login_id="teacher-a")[1]
+    fresh = _register(api, "ZZZZZZZZZZ")[1]
+    assert existing.status_code == fresh.status_code == 400 and existing.json() == fresh.json()
+
+
+def test_teacher_unassigned_while_waiting_for_lock_cannot_decide(api, world, monkeypatch):
+    """요청 시작 후 담임 배정이 해제되면, 학급 잠금을 얻은 뒤 재검증에서 거부된다 (R3-F1)."""
+    import app.services.identity as identity
+
+    t = _teacher(api, world)
+    _, inv = _invite(t, world["class_a"])
+    _register(api, inv["code"])
+    link = t.get(f"/api/identity/classes/{world['class_a']}/guardian-links").json()[0]["link_id"]
+    real_lock = identity.lock_class
+
+    def unassign_then_lock(db, class_id):
+        with admin_engine.begin() as conn:
+            conn.execute(text("DELETE FROM identity.class_teachers WHERE class_id = :c"), {"c": world["class_a"]})
+        real_lock(db, class_id)
+
+    monkeypatch.setattr(identity, "lock_class", unassign_then_lock)
+    r = t.post(f"/api/identity/guardian-links/{link}/decision", json={"decision": "verify"})
+    assert r.status_code == 404
+    with admin_engine.connect() as conn:
+        assert conn.execute(text("SELECT status FROM identity.guardian_links")).scalar() == "pending"
+
+
+def test_oversized_body_is_413(api, world):
+    r = api().post("/api/identity/login", content=b"x" * (11 * 1024 * 1024 + 10),
+                   headers={"Content-Type": "application/json"})
+    assert r.status_code == 413 and r.json()["code"] == "TOO_LARGE"

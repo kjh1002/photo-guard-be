@@ -90,19 +90,32 @@ def load_principal(user_id: str, auth_version: int) -> Principal:
     return Principal(uid, user.role, user.auth_version, user.display_name, teacher_classes, guardian_children)
 
 
-def recheck_recipient(db: Session, principal: Principal, class_id: uuid.UUID) -> None:
-    """학급 잠금 아래에서 수령자의 현재 자격을 다시 확인한다 (배포 최종 승인 등).
-
-    사용자 행을 FOR SHARE로 잠가 계정 비활성화·비밀번호 변경과 직렬화한다 (상세설계 §5).
-    """
+def _recheck_user(db: Session, principal: Principal, class_id: uuid.UUID) -> None:
+    # 사용자 행을 FOR SHARE로 잠가 계정 비활성화·비밀번호 변경과 직렬화한다 (상세설계 §5)
     user = db.execute(
         select(User.status, User.auth_version).where(User.id == principal.user_id).with_for_update(read=True)
     ).one_or_none()
     if user is None or user.status != "active" or user.auth_version != principal.auth_version:
         raise NotFound()
-    active = db.execute(select(SchoolClass.status).where(SchoolClass.id == class_id)).scalar_one_or_none()
-    if active != "active":
+    if db.execute(select(SchoolClass.status).where(SchoolClass.id == class_id)).scalar_one_or_none() != "active":
         raise NotFound()
+
+
+def recheck_teacher(db: Session, principal: Principal, class_id: uuid.UUID) -> None:
+    """lock_class() 직후 호출: 요청 시작 시점의 Principal이 아니라 현재 DB 기준으로 담임 자격을 확인한다 (R3-F1)."""
+    _recheck_user(db, principal, class_id)
+    assigned = db.execute(
+        select(ClassTeacher.teacher_id).where(
+            ClassTeacher.class_id == class_id, ClassTeacher.teacher_id == principal.user_id
+        )
+    ).first()
+    if assigned is None:
+        raise NotFound()
+
+
+def recheck_recipient(db: Session, principal: Principal, class_id: uuid.UUID) -> None:
+    """학급 잠금 아래에서 수령자(담임 또는 확인된 보호자)의 현재 자격을 다시 확인한다 (배포 최종 승인 등)."""
+    _recheck_user(db, principal, class_id)
     is_teacher = db.execute(
         select(ClassTeacher.teacher_id).where(
             ClassTeacher.class_id == class_id, ClassTeacher.teacher_id == principal.user_id

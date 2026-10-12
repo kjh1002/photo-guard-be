@@ -38,6 +38,9 @@ def engine(service: str = "") -> Engine:
     return create_engine(
         url or get_settings().database_url.get_secret_value(),
         pool_pre_ping=True,
+        pool_timeout=5,
+        # 잠금·문장 대기 상한: 지연이 전체 장애로 번지지 않게 한다
+        connect_args={"connect_timeout": 5, "options": "-c statement_timeout=10000 -c lock_timeout=5000"},
         isolation_level="READ COMMITTED",
         # SQL·파라미터 로그 금지 (상세설계 §12)
         echo=False,

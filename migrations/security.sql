@@ -41,6 +41,10 @@ GRANT INSERT, UPDATE (status, decided_by, decided_at) ON identity.guardian_links
 GRANT SELECT, INSERT, UPDATE (version, effective) ON consent.child_consent_state TO svc_identity;
 GRANT SELECT, DELETE ON consent.guardian_consents TO svc_identity;
 GRANT INSERT ON consent.consent_events TO svc_identity;
+-- 동의 버전 변경 시 노출 사진 차단·교사 알림 (app/core/consent_state.py)
+GRANT SELECT, UPDATE (status, blocked_reason, revision) ON photo.photos TO svc_identity;
+GRANT SELECT ON photo.version_children TO svc_identity;
+GRANT INSERT ON audit.notifications TO svc_identity;
 
 -- ---------------------------------------------------------------- consent-service
 GRANT SELECT ON consent.consent_texts TO svc_consent;
@@ -58,7 +62,8 @@ GRANT SELECT, INSERT, UPDATE (status, blocked_reason, revision, current_version_
 GRANT SELECT, INSERT, UPDATE (status), DELETE ON photo.photo_versions TO svc_photo;
 GRANT SELECT, INSERT, DELETE ON photo.version_children TO svc_photo;
 GRANT SELECT, INSERT, DELETE ON photo.reports TO svc_photo;
-GRANT DELETE ON dist.tokens TO svc_photo;
+-- 사진 삭제 시 발급 행 정리. DELETE ... WHERE photo_id 조건 평가에 필요한 열만 조회 허용
+GRANT SELECT (photo_id), DELETE ON dist.tokens TO svc_photo;
 GRANT SELECT ON consent.child_consent_state TO svc_photo;
 GRANT INSERT ON audit.notifications TO svc_photo;
 
@@ -72,6 +77,20 @@ GRANT SELECT ON dist.tokens, photo.photos, photo.photo_versions TO svc_verdict;
 
 -- ---------------------------------------------------------------- notification-service
 GRANT SELECT, UPDATE (read_at) ON audit.notifications TO svc_notification;
+
+-- ---------------------------------------------------------------- 운영 CLI (app/cli.py, R3-F2)
+-- 비밀번호 해시 읽기·감사 기록 변경·DDL 불가. 정리 작업에 필요한 삭제와 계정·학급 생성만.
+GRANT USAGE ON SCHEMA identity, consent, photo, dist, audit TO svc_cli;
+GRANT SELECT (id, login_id, role), INSERT ON identity.users TO svc_cli;
+GRANT SELECT, INSERT, UPDATE (status, lock_seq) ON identity.classes TO svc_cli;
+GRANT SELECT, INSERT, UPDATE (can_lookup_provenance) ON identity.class_teachers TO svc_cli;
+GRANT SELECT, INSERT, UPDATE (active) ON consent.consent_texts TO svc_cli;
+GRANT SELECT, UPDATE (status, current_version_id, revision), DELETE ON photo.photos TO svc_cli;
+GRANT SELECT, DELETE ON photo.photo_versions, photo.version_children, photo.reports TO svc_cli;
+GRANT SELECT, UPDATE (state), DELETE ON photo.objects TO svc_cli;
+GRANT SELECT, DELETE ON dist.tokens TO svc_cli;
+GRANT SELECT, DELETE ON audit.notifications TO svc_cli;
+GRANT INSERT ON audit.access_logs TO svc_cli;
 
 -- ---------------------------------------------------------------- 감사 기록: INSERT만 (변경·삭제 불가)
 GRANT INSERT ON audit.access_logs

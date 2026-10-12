@@ -26,6 +26,7 @@ services:
       SVC_DISTRIBUTION_DB_PASSWORD: ${SVC_DISTRIBUTION_DB_PASSWORD}
       SVC_VERDICT_DB_PASSWORD: ${SVC_VERDICT_DB_PASSWORD}
       SVC_NOTIFICATION_DB_PASSWORD: ${SVC_NOTIFICATION_DB_PASSWORD}
+      SVC_CLI_DB_PASSWORD: ${SVC_CLI_DB_PASSWORD}
     volumes:
       - ./deploy/db-init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
       - pgdata:/var/lib/postgresql/data
@@ -38,21 +39,21 @@ services:
 
   identity:
     <<: *svc
-    command: ["uvicorn", "app.services.identity:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    command: ["uvicorn", "app.services.identity:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log"]
     environment:
       <<: *svc-env
       DATABASE_URL: postgresql+psycopg://svc_identity:${SVC_IDENTITY_DB_PASSWORD}@postgres/${POSTGRES_DB}
 
   consent:
     <<: *svc
-    command: ["uvicorn", "app.services.consent:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    command: ["uvicorn", "app.services.consent:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log"]
     environment:
       <<: *svc-env
       DATABASE_URL: postgresql+psycopg://svc_consent:${SVC_CONSENT_DB_PASSWORD}@postgres/${POSTGRES_DB}
 
   photo:
     <<: *svc
-    command: ["uvicorn", "app.services.photo:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    command: ["uvicorn", "app.services.photo:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log"]
     environment:
       <<: *svc-env
       DATABASE_URL: postgresql+psycopg://svc_photo:${SVC_PHOTO_DB_PASSWORD}@postgres/${POSTGRES_DB}
@@ -61,7 +62,7 @@ services:
 
   distribution:
     <<: *svc
-    command: ["uvicorn", "app.services.distribution:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    command: ["uvicorn", "app.services.distribution:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log"]
     environment:
       <<: *svc-env
       DATABASE_URL: postgresql+psycopg://svc_distribution:${SVC_DISTRIBUTION_DB_PASSWORD}@postgres/${POSTGRES_DB}
@@ -70,14 +71,14 @@ services:
 
   verdict:
     <<: *svc
-    command: ["uvicorn", "app.services.verdict:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    command: ["uvicorn", "app.services.verdict:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log"]
     environment:
       <<: *svc-env
       DATABASE_URL: postgresql+psycopg://svc_verdict:${SVC_VERDICT_DB_PASSWORD}@postgres/${POSTGRES_DB}
 
   notification:
     <<: *svc
-    command: ["uvicorn", "app.services.notification:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    command: ["uvicorn", "app.services.notification:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log"]
     environment:
       <<: *svc-env
       DATABASE_URL: postgresql+psycopg://svc_notification:${SVC_NOTIFICATION_DB_PASSWORD}@postgres/${POSTGRES_DB}

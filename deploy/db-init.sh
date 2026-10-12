@@ -11,3 +11,8 @@ for svc in identity consent photo distribution verdict notification; do
 CREATE ROLE :"role" LOGIN PASSWORD :'pw' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
 SQL
 done
+# 운영 CLI: 학급 경계 밖 정리(보존기간 만료·고아 객체)를 위해 RLS만 우회. 슈퍼유저·DDL·역할 생성 권한 없음 (R3-F2)
+[ -n "${SVC_CLI_DB_PASSWORD:-}" ] || { echo "SVC_CLI_DB_PASSWORD is required" >&2; exit 1; }
+psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v pw="$SVC_CLI_DB_PASSWORD" <<'SQL'
+CREATE ROLE svc_cli LOGIN PASSWORD :'pw' NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+SQL

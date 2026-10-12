@@ -25,14 +25,21 @@ def _load_env() -> dict[str, str]:
 
 
 _env = _load_env()
-# 병렬 작업 시 시험 DB·Redis DB를 분리할 수 있다 (PG_TEST_DB, REDIS_TEST_DB)
-_db = f"127.0.0.1:5432/{os.environ.get('PG_TEST_DB', _env['POSTGRES_DB'])}"
+# 시험은 매번 모든 테이블을 비우므로 시험 전용 DB·Redis DB를 반드시 명시해야 한다 (R3-F4: 개발 데이터 삭제 방지)
+_test_db = os.environ.get("PG_TEST_DB", "")
+_test_redis = os.environ.get("REDIS_TEST_DB", "")
+if not _test_db.startswith("photoguard_t") or _test_db == _env["POSTGRES_DB"]:
+    pytest.exit("set PG_TEST_DB=photoguard_tN (a dedicated test database) — see scripts/check.sh", returncode=2)
+if not _test_redis.isdigit() or _test_redis == "0":
+    pytest.exit("set REDIS_TEST_DB=N (N>0, dedicated to tests)", returncode=2)
+_db = f"127.0.0.1:5432/{_test_db}"
 for _svc in SERVICES:
     _pw = _env[f"SVC_{_svc.upper()}_DB_PASSWORD"]
     os.environ[f"DATABASE_URL_{_svc.upper()}"] = f"postgresql+psycopg://svc_{_svc}:{_pw}@{_db}"
 os.environ["DATABASE_URL"] = os.environ["DATABASE_URL_IDENTITY"]
 os.environ["PG_ADMIN_URL"] = f"postgresql+psycopg://{_env['POSTGRES_USER']}:{_env['POSTGRES_PASSWORD']}@{_db}"
-os.environ["REDIS_URL"] = f"redis://:{_env['REDIS_PASSWORD']}@127.0.0.1:6379/{os.environ.get('REDIS_TEST_DB', '1')}"
+os.environ["PG_CLI_URL"] = f"postgresql+psycopg://svc_cli:{_env['SVC_CLI_DB_PASSWORD']}@{_db}"
+os.environ["REDIS_URL"] = f"redis://:{_env['REDIS_PASSWORD']}@127.0.0.1:6379/{_test_redis}"
 os.environ["STORAGE_DIR"] = tempfile.mkdtemp(prefix="pg-objects-")
 os.environ["INVITE_PEPPER"] = _env["INVITE_PEPPER"]
 os.environ["STORAGE_KEY"] = _env["STORAGE_KEY"]

@@ -36,8 +36,20 @@ def test_runtime_roles_cannot_bypass_rls():
     with admin_engine.connect() as conn:
         rows = conn.execute(text(
             "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname LIKE 'svc\\_%'")).all()
-    assert {r.rolname for r in rows} == {f"svc_{s}" for s in SERVICES}
-    assert not any(r.rolsuper or r.rolbypassrls for r in rows)
+    services = {r.rolname: r for r in rows if r.rolname != "svc_cli"}
+    assert set(services) == {f"svc_{s}" for s in SERVICES}
+    assert not any(r.rolsuper or r.rolbypassrls for r in services.values())
+    cli = next(r for r in rows if r.rolname == "svc_cli")  # 운영 CLI: RLS만 우회, 슈퍼유저 아님 (R3-F2)
+    assert not cli.rolsuper
+
+
+def test_cli_role_cannot_tamper_audit_or_read_password_hashes():
+    cli = create_engine(os.environ["PG_CLI_URL"], hide_parameters=True)
+    for sql in ("DELETE FROM audit.access_logs", "UPDATE audit.access_logs SET reason = 'x'",
+                "SELECT password_hash FROM identity.users", "CREATE TABLE identity.x (id int)"):
+        with pytest.raises(DBAPIError):
+            with cli.begin() as conn:
+                conn.execute(text(sql))
 
 
 def test_no_context_sees_nothing(two_classes):

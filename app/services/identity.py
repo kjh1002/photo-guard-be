@@ -16,7 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core.app_factory import create_app, current_principal, public
-from app.core.authz import Principal
+from app.core.authz import Principal, recheck_teacher
 from app.core.config import get_settings
 from app.core.consent_state import recompute_child_consent
 from app.core.db import lock_class, transaction
@@ -117,8 +117,10 @@ def _audit(db, actor: uuid.UUID, action: str, class_id: uuid.UUID | None, target
     db.add(AccessLog(actor_id=actor, action=action, class_id=class_id, target_id=target))
 
 
-def _consume_invite(db, code: str, guardian_id: uuid.UUID) -> GuardianLink:
-    """초대 차감과 pending 관계 생성. 호출자의 트랜잭션 안에서 실행되며 실패 시 전체 롤백된다 (R2-6)."""
+def _consume_invite(db, code: str, guardian_id: uuid.UUID, new_user: User | None = None) -> GuardianLink:
+    """초대 확인·차감 → (가입이면) 사용자 생성 → pending 관계 생성. 호출자의 트랜잭션 안에서 실행되며
+    실패 시 전체 롤백된다 (R2-6). 사용자 INSERT를 초대 확인 뒤에 두어, 유효한 초대 없이는
+    아이디 중복 여부를 알 수 없게 한다 (R3-F5 계정 열거 방지)."""
     code_hash = _invite_hash(code)
     invite = db.execute(select(Invite.id, Invite.class_id, Invite.child_id).where(Invite.code_hash == code_hash)).one_or_none()
     if invite is None:
@@ -149,6 +151,9 @@ def _consume_invite(db, code: str, guardian_id: uuid.UUID) -> GuardianLink:
     ).first()
     if consumed is None:
         raise InvalidInvite()
+    if new_user is not None:
+        db.add(new_user)
+        db.flush()
     link = GuardianLink(
         class_id=invite.class_id, child_id=invite.child_id, guardian_id=guardian_id, invite_id=invite.id, status="pending"
     )
@@ -219,14 +224,16 @@ def register(body: RegisterIn, request: Request, response: Response) -> dict[str
         raise WeakPassword()
     user_id = uuid.uuid4()
     password_hash = hash_password(body.password)
+    new_user = User(id=user_id, role="guardian", login_id=body.login_id, display_name=body.display_name,
+                    password_hash=password_hash)
     try:
         with transaction(user_id=str(user_id)) as db:
-            db.add(User(id=user_id, role="guardian", login_id=body.login_id, display_name=body.display_name,
-                        password_hash=password_hash))
-            db.flush()
-            _consume_invite(db, body.invite_code, user_id)
-    except IntegrityError:
-        raise LoginIdTaken() from None
+            _consume_invite(db, body.invite_code, user_id, new_user)
+    except IntegrityError as exc:
+        # 아이디 유일 제약 위반만 중복으로 안내하고, 그 밖의 무결성 오류는 그대로 올린다 (R3 부적절한 예외처리)
+        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == "users_login_id_key":
+            raise LoginIdTaken() from None
+        raise
     create_session(response, str(user_id), 1)
     return {"ok": True}
 
@@ -277,6 +284,8 @@ def list_children(class_id: uuid.UUID, p: Auth) -> list[dict]:
 def add_child(class_id: uuid.UUID, body: ChildIn, p: Auth) -> dict[str, str]:
     p.require_teacher(class_id)
     with transaction(p) as db:
+        lock_class(db, class_id)
+        recheck_teacher(db, p, class_id)
         child = Child(class_id=class_id, alias=body.alias)
         db.add(child)
         db.flush()
@@ -290,6 +299,8 @@ def create_invite(class_id: uuid.UUID, body: InviteIn, p: Auth) -> dict[str, str
     code = "".join(secrets.choice(_INVITE_ALPHABET) for _ in range(_INVITE_LEN))
     expires_at = _now() + timedelta(hours=body.ttl_hours)
     with transaction(p) as db:
+        lock_class(db, class_id)
+        recheck_teacher(db, p, class_id)
         if db.execute(select(Child.id).where(Child.id == body.child_id, Child.class_id == class_id)).first() is None:
             raise NotFound()
         invite = Invite(class_id=class_id, child_id=body.child_id, code_hash=_invite_hash(code),
@@ -308,6 +319,7 @@ def revoke_invite(invite_id: uuid.UUID, p: Auth) -> dict[str, bool]:
             raise NotFound()
         p.require_teacher(class_id)
         lock_class(db, class_id)
+        recheck_teacher(db, p, class_id)
         db.execute(update(Invite).where(Invite.id == invite_id, Invite.revoked_at.is_(None)).values(revoked_at=_now()))
     return {"ok": True}
 
@@ -342,6 +354,7 @@ def decide_link(link_id: uuid.UUID, body: DecisionIn, p: Auth) -> dict[str, str]
             raise NotFound()
         p.require_teacher(class_id)
         lock_class(db, class_id)
+        recheck_teacher(db, p, class_id)
         link = db.execute(select(GuardianLink).where(GuardianLink.id == link_id)).scalar_one()
         new_status = _TRANSITIONS.get((link.status, body.decision))
         if new_status is None:

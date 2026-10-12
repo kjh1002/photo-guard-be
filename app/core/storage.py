@@ -7,6 +7,7 @@
 """
 
 import os
+import stat
 import uuid
 from functools import lru_cache
 from pathlib import Path
@@ -29,6 +30,10 @@ class ObjectStore:
         self._root = Path(root)
         self._aead = AESGCM(key)
         self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # 기존 디렉터리도 안전한지 확인: 심볼릭 링크 아님, 현재 사용자 소유, 그룹·기타 권한 없음 (R3)
+        st = os.lstat(self._root)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+            raise StorageError("unsafe storage directory")
 
     def _path(self, object_id: uuid.UUID) -> Path:
         if not isinstance(object_id, uuid.UUID):

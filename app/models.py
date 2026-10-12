@@ -120,6 +120,7 @@ class GuardianLink(Base):
     __tablename__ = "guardian_links"
     __table_args__ = (
         UniqueConstraint("id", "class_id"),
+        UniqueConstraint("id", "child_id", "class_id"),
         ForeignKeyConstraint(["child_id", "class_id"], ["identity.children.id", "identity.children.class_id"]),
         ForeignKeyConstraint(
             ["invite_id", "class_id", "child_id"],
@@ -163,8 +164,11 @@ class ConsentText(Base):
 class GuardianConsent(Base):
     __tablename__ = "guardian_consents"
     __table_args__ = (
-        ForeignKeyConstraint(["guardian_link_id", "class_id"], ["identity.guardian_links.id", "identity.guardian_links.class_id"]),
-        ForeignKeyConstraint(["child_id", "class_id"], ["identity.children.id", "identity.children.class_id"]),
+        # 동의의 관계·아동·학급이 서로 일치해야 한다 (R3-F6)
+        ForeignKeyConstraint(
+            ["guardian_link_id", "child_id", "class_id"],
+            ["identity.guardian_links.id", "identity.guardian_links.child_id", "identity.guardian_links.class_id"],
+        ),
         {"schema": "consent"},
     )
     guardian_link_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -233,6 +237,14 @@ class Photo(Base):
         UniqueConstraint("id", "class_id"),
         CheckConstraint("status IN ('active', 'blocked', 'deleting')", name="ck_photos_status"),
         CheckConstraint(f"purpose = '{PURPOSE_CLASS_SHARE}'", name="ck_photos_purpose"),
+        # 현재 버전은 반드시 같은 사진·같은 학급의 버전 (R3-F6). 버전 삭제 시 current_version_id만 NULL
+        ForeignKeyConstraint(
+            ["current_version_id", "id", "class_id"],
+            ["photo.photo_versions.id", "photo.photo_versions.photo_id", "photo.photo_versions.class_id"],
+            name="fk_photos_current_version",
+            use_alter=True,
+            ondelete="SET NULL (current_version_id)",
+        ),
         {"schema": "photo"},
     )
     id: Mapped[uuid.UUID] = _pk()
@@ -251,6 +263,7 @@ class PhotoVersion(Base):
     __tablename__ = "photo_versions"
     __table_args__ = (
         UniqueConstraint("id", "class_id"),
+        UniqueConstraint("id", "photo_id", "class_id"),
         UniqueConstraint("photo_id", "version_no"),
         ForeignKeyConstraint(["photo_id", "class_id"], ["photo.photos.id", "photo.photos.class_id"]),
         ForeignKeyConstraint(["object_id", "class_id"], ["photo.objects.id", "photo.objects.class_id"]),
@@ -293,6 +306,7 @@ class Report(Base):
     __table_args__ = (
         ForeignKeyConstraint(["photo_id", "class_id"], ["photo.photos.id", "photo.photos.class_id"]),
         CheckConstraint("kind IN ('looks_wrong', 'not_my_child')", name="ck_reports_kind"),
+        ForeignKeyConstraint(["child_id", "class_id"], ["identity.children.id", "identity.children.class_id"]),
         {"schema": "photo"},
     )
     id: Mapped[uuid.UUID] = _pk()
@@ -311,7 +325,11 @@ class DistToken(Base):
     __tablename__ = "tokens"
     __table_args__ = (
         CheckConstraint("octet_length(token) = 8", name="ck_tokens_len"),
-        ForeignKeyConstraint(["version_id", "class_id"], ["photo.photo_versions.id", "photo.photo_versions.class_id"]),
+        # 토큰의 사진·버전·학급이 서로 일치해야 한다 (R3-F6)
+        ForeignKeyConstraint(
+            ["version_id", "photo_id", "class_id"],
+            ["photo.photo_versions.id", "photo.photo_versions.photo_id", "photo.photo_versions.class_id"],
+        ),
         {"schema": "dist"},
     )
     id: Mapped[uuid.UUID] = _pk()

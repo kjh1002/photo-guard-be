@@ -104,7 +104,8 @@ def load_session(request: Request) -> SessionData | None:
         _redis_call(redis_client().delete, key)
         return None
     # 존재할 때만 유휴 만료 갱신 → 로그아웃된 세션이 늦은 요청으로 되살아나지 않음
-    _redis_call(redis_client().set, key, stored, ex=settings.session_idle_seconds, xx=True)
+    if not _redis_call(redis_client().set, key, stored, ex=settings.session_idle_seconds, xx=True):
+        return None  # 그 사이 로그아웃·만료됨
     return SessionData(key, data["user_id"], data["auth_version"], data["csrf"])
 
 
