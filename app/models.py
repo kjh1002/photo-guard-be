@@ -237,6 +237,8 @@ class Photo(Base):
         UniqueConstraint("id", "class_id"),
         CheckConstraint("status IN ('active', 'blocked', 'deleting')", name="ck_photos_status"),
         CheckConstraint("purpose = 'class_share'", name="ck_photos_purpose"),  # PURPOSE_CLASS_SHARE와 같은 고정 문자열
+        # group: 학급 전체 공개(동의 기반). individual: 한 가족용 — 노출 아동 1명, 그 아동의 보호자·담임에게만 배포
+        CheckConstraint("scope IN ('group', 'individual')", name="ck_photos_scope"),
         # 현재 버전은 반드시 같은 사진·같은 학급의 버전 (R3-F6). 버전 삭제 시 current_version_id만 NULL
         ForeignKeyConstraint(
             ["current_version_id", "id", "class_id"],
@@ -250,6 +252,7 @@ class Photo(Base):
     id: Mapped[uuid.UUID] = _pk()
     class_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("identity.classes.id"))
     purpose: Mapped[str] = mapped_column(String(32), default=PURPOSE_CLASS_SHARE)
+    scope: Mapped[str] = mapped_column(String(16), default="group", server_default="group")
     status: Mapped[str] = mapped_column(String(16), default="active")
     blocked_reason: Mapped[str | None] = mapped_column(String(16))
     revision: Mapped[int] = mapped_column(Integer, default=1)

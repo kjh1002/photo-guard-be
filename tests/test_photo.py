@@ -266,7 +266,7 @@ def test_report_blocks_photo_and_notifies_teachers(api, world, setup):
     assert count("SELECT status || ':' || blocked_reason || ':' || revision FROM photo.photos") == "blocked:report:2"
     assert count("SELECT count(DISTINCT recipient_user_id) FROM audit.notifications WHERE kind = 'photo_reported'") == 2
     assert g.get(f"/api/photo/children/{child}/photos").json() == [
-        {"photo_id": photo_id, "status": "blocked", "created_at": t.get(f"/api/photo/classes/{class_id}/photos").json()[0]["created_at"]}
+        {"photo_id": photo_id, "scope": "group", "status": "blocked", "created_at": t.get(f"/api/photo/classes/{class_id}/photos").json()[0]["created_at"]}
     ]
 
 

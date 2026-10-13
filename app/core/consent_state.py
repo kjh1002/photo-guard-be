@@ -76,10 +76,12 @@ def recompute_child_consent(
     # 동의 버전이 바뀌면 이 아동이 노출된 현재 버전은 스냅샷 불일치로 이미 배포 불가다 (I2).
     # 동의 변경·관계 확인/해제 모든 경로에서 해당 활성 사진을 blocked로 표시해 상태를 사실과 일치시키고
     # 담임 재검수를 요구한다. 재동의는 차단된 사진을 되살리지 않는다 — 재게시(새 스냅샷)만 가능.
+    # 개별(individual) 사진은 그 가족에게만 가므로 학급 공개 동의와 무관하다 (상세설계 §4)
     blocked = db.execute(
         update(Photo)
         .where(
             Photo.class_id == class_id,
+            Photo.scope == "group",
             Photo.status == "active",
             Photo.current_version_id.in_(
                 select(VersionChild.version_id).where(VersionChild.child_id == child_id, VersionChild.class_id == class_id)

@@ -6,7 +6,7 @@
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
@@ -50,6 +50,18 @@ class Principal:
     def require_member(self, class_id: uuid.UUID) -> None:
         """앨범 열람 자격: 담임 또는 그 학급 아동의 확인된 보호자 (동의 여부와 무관)."""
         if class_id not in self.class_ids:
+            raise NotFound()
+
+    def can_view(self, class_id: uuid.UUID, scope: str, exposed: Iterable[uuid.UUID]) -> bool:
+        """사진 열람 자격의 단일 규칙 (상세설계 §3): group은 학급 구성원, individual은 담임 또는 노출 아동의
+        확인된 보호자. recheck_recipient()가 같은 규칙을 잠금 아래 DB 기준으로 다시 적용한다."""
+        if class_id in self.teacher_classes:
+            return True
+        mine = {c for c, (cid, _) in self.guardian_children.items() if cid == class_id}
+        return bool(mine) if scope == "group" else bool(mine & set(exposed))
+
+    def require_viewer(self, class_id: uuid.UUID, scope: str, exposed: Iterable[uuid.UUID]) -> None:
+        if not self.can_view(class_id, scope, exposed):
             raise NotFound()
 
     def require_guardian_of(self, child_id: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
@@ -123,8 +135,11 @@ def recheck_teacher(db: Session, principal: Principal, class_id: uuid.UUID) -> N
         raise NotFound()
 
 
-def recheck_recipient(db: Session, principal: Principal, class_id: uuid.UUID) -> None:
-    """학급 잠금 아래에서 수령자(담임 또는 확인된 보호자)의 현재 자격을 다시 확인한다 (배포 최종 승인 등)."""
+def recheck_recipient(
+    db: Session, principal: Principal, class_id: uuid.UUID, scope: str = "group", exposed: Iterable[uuid.UUID] = ()
+) -> None:
+    """학급 잠금 아래에서 수령자의 현재 자격을 다시 확인한다 (배포 최종 승인·신고 등). Principal.can_view와 같은
+    규칙: group은 담임 또는 학급의 확인된 보호자, individual은 담임 또는 노출 아동의 확인된 보호자."""
     _recheck_user(db, principal, class_id)
     is_teacher = db.execute(
         select(ClassTeacher.teacher_id).where(
@@ -133,12 +148,12 @@ def recheck_recipient(db: Session, principal: Principal, class_id: uuid.UUID) ->
     ).first()
     if is_teacher:
         return
-    verified = db.execute(
-        select(GuardianLink.id).where(
-            GuardianLink.class_id == class_id,
-            GuardianLink.guardian_id == principal.user_id,
-            GuardianLink.status == "verified",
-        )
-    ).first()
-    if not verified:
+    verified = select(GuardianLink.id).where(
+        GuardianLink.class_id == class_id,
+        GuardianLink.guardian_id == principal.user_id,
+        GuardianLink.status == "verified",
+    )
+    if scope != "group":
+        verified = verified.where(GuardianLink.child_id.in_(list(exposed)))
+    if db.execute(verified).first() is None:
         raise NotFound()

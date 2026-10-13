@@ -84,7 +84,15 @@ class ReviewIn(BaseModel):
 
 
 class PublishIn(ReviewIn):
+    # scope는 게시 때만 정한다. 재게시(RepublishIn)는 사진 행의 scope를 따르고 요청 필드는 거부된다(extra="forbid")
+    scope: Literal["group", "individual"] = "group"
     share_days: int | None = Field(default=None, ge=1, le=3650)
+
+    @model_validator(mode="after")
+    def _scope_rule(self):
+        if self.scope == "individual" and len(self.exposed_child_ids) != 1:
+            raise ValueError("individual photo exposes exactly one child")
+        return self
 
 
 class RepublishIn(ReviewIn):
@@ -106,6 +114,10 @@ class ReportIn(BaseModel):
 class ConsentRequired(AppError):
     # 어떤 아동이 미동의인지는 응답에 넣지 않는다
     status, code, message = 409, "CONSENT_REQUIRED", "동의가 확인되지 않은 아이가 있어요."
+
+
+class ScopeMismatch(AppError):
+    status, code, message = 422, "SCOPE_MISMATCH", "개별 사진은 처음 고른 아이 한 명만 보여줄 수 있어요."
 
 
 class InvalidShareDays(AppError):
@@ -217,8 +229,11 @@ def _discard_pending(p: Principal, object_id: uuid.UUID) -> None:
         log.warning("pending object cleanup failed")  # 원래 오류를 가리지 않는다. sweep이 정리
 
 
-def _consent_snapshot(db, class_id: uuid.UUID, child_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
-    """잠금 아래: 노출 아동이 모두 이 학급 소속이고 유효 동의 상태인지 확인하고 동의 버전을 스냅샷한다."""
+def _consent_snapshot(db, class_id: uuid.UUID, child_ids: list[uuid.UUID], scope: str) -> dict[uuid.UUID, int]:
+    """잠금 아래: 노출 아동이 모두 이 학급 소속이고 (group이면) 유효 동의 상태인지 확인하고 동의 버전을 스냅샷한다.
+
+    individual 사진은 그 아동의 가족에게만 가므로 학급 공개 동의를 요구하지 않는다 (상세설계 §4).
+    """
     if not child_ids:
         return {}
     known = set(db.execute(select(Child.id).where(Child.id.in_(child_ids), Child.class_id == class_id)).scalars())
@@ -231,7 +246,7 @@ def _consent_snapshot(db, class_id: uuid.UUID, child_ids: list[uuid.UUID]) -> di
             ChildConsentState.purpose == PURPOSE_CLASS_SHARE,
         )
     ).all()
-    if len(states) != len(child_ids) or not all(s.effective for s in states):
+    if len(states) != len(child_ids) or (scope == "group" and not all(s.effective for s in states)):
         raise ConsentRequired()
     return {s.child_id: s.version for s in states}
 
@@ -301,8 +316,8 @@ def _publish(p: Principal, class_id: uuid.UUID, meta: PublishIn, data: bytes, mi
         days = meta.share_days or default_days
         if days > default_days:
             raise InvalidShareDays()
-        snapshot = _consent_snapshot(db, class_id, meta.exposed_child_ids)
-        photo = Photo(class_id=class_id, status="active", revision=1, created_by=p.user_id,
+        snapshot = _consent_snapshot(db, class_id, meta.exposed_child_ids, meta.scope)
+        photo = Photo(class_id=class_id, scope=meta.scope, status="active", revision=1, created_by=p.user_id,
                       share_ends_at=datetime.now(UTC) + timedelta(days=days))
         db.add(photo)
         db.flush()
@@ -333,7 +348,12 @@ def _republish(p: Principal, class_id, photo_id, meta: RepublishIn, data: bytes,
         # 오래된 검수에 기반한 재게시가 신고·삭제를 덮어쓰지 못한다 (상세설계 §5 I5)
         if photo.revision != meta.expected_revision:
             raise Conflict()
-        snapshot = _consent_snapshot(db, class_id, meta.exposed_child_ids)
+        if photo.scope == "individual":
+            # 개별 사진의 새 버전은 처음과 같은 아동 1명만 노출한다 (수령 대상이 바뀌지 않는다)
+            previous = set(_exposed(db, photo.current_version_id))
+            if set(meta.exposed_child_ids) != previous:
+                raise ScopeMismatch()
+        snapshot = _consent_snapshot(db, class_id, meta.exposed_child_ids, photo.scope)
         version_no = (db.execute(
             select(func.max(PhotoVersion.version_no)).where(PhotoVersion.photo_id == photo_id)
         ).scalar_one() or 0) + 1
@@ -358,6 +378,11 @@ def _republish(p: Principal, class_id, photo_id, meta: RepublishIn, data: bytes,
     result = _publish_tx(p, class_id, image, write)
     purge_objects(lambda: transaction(p), old_objects)
     return result
+
+
+def _exposed(db, version_id: uuid.UUID | None) -> list[uuid.UUID]:
+    """버전의 노출 아동 ID 목록."""
+    return list(db.execute(select(VersionChild.child_id).where(VersionChild.version_id == version_id)).scalars())
 
 
 def _teacher_photo_class(p: Principal, photo_id: uuid.UUID) -> uuid.UUID:
@@ -385,7 +410,7 @@ def list_photos(class_id: uuid.UUID, p: Auth) -> list[dict]:
     p.require_teacher(class_id)
     with transaction(p) as db:
         photos = db.execute(
-            select(Photo.id, Photo.status, Photo.blocked_reason, Photo.revision, Photo.share_ends_at,
+            select(Photo.id, Photo.scope, Photo.status, Photo.blocked_reason, Photo.revision, Photo.share_ends_at,
                    Photo.created_at, Photo.current_version_id, PhotoVersion.version_no)
             .outerjoin(PhotoVersion, PhotoVersion.id == Photo.current_version_id)
             .join(SchoolClass, SchoolClass.id == Photo.class_id)
@@ -402,8 +427,8 @@ def list_photos(class_id: uuid.UUID, p: Auth) -> list[dict]:
             exposed.setdefault(r.version_id, []).append({"child_id": str(r.child_id), "alias": r.alias})
     return [
         {
-            "photo_id": str(r.id), "status": r.status, "blocked_reason": r.blocked_reason, "revision": r.revision,
-            "version_no": r.version_no, "exposed": exposed.get(r.current_version_id, []),
+            "photo_id": str(r.id), "scope": r.scope, "status": r.status, "blocked_reason": r.blocked_reason,
+            "revision": r.revision, "version_no": r.version_no, "exposed": exposed.get(r.current_version_id, []),
             "share_ends_at": r.share_ends_at.isoformat(), "created_at": r.created_at.isoformat(),
         }
         for r in photos
@@ -423,13 +448,14 @@ def child_photos(child_id: uuid.UUID, p: Auth) -> list[dict]:
         class_id, _ = p.require_guardian_of(child_id)
     with transaction(p) as db:
         rows = db.execute(
-            select(Photo.id, Photo.status, Photo.created_at)
+            select(Photo.id, Photo.scope, Photo.status, Photo.created_at)
             .join(VersionChild, VersionChild.version_id == Photo.current_version_id)
             .join(SchoolClass, SchoolClass.id == Photo.class_id)
             .where(Photo.class_id == class_id, VersionChild.child_id == child_id, *_visible())
             .order_by(Photo.created_at.desc())
         ).all()
-    return [{"photo_id": str(r.id), "status": r.status, "created_at": r.created_at.isoformat()} for r in rows]
+    return [{"photo_id": str(r.id), "scope": r.scope, "status": r.status, "created_at": r.created_at.isoformat()}
+            for r in rows]
 
 
 # ---------------------------------------------------------------- 삭제
@@ -469,10 +495,12 @@ def report_photo(photo_id: uuid.UUID, body: ReportIn, p: Auth) -> dict[str, bool
         if body.child_id is not None and p.guardian_children.get(body.child_id, (None,))[0] != class_id:
             raise NotFound()  # 자기 아동이 아닌 아동으로 '우리 아이가 아니에요' 신고 불가
         lock_class(db, class_id)
-        recheck_recipient(db, p, class_id)
         photo = db.execute(select(Photo).where(Photo.id == photo_id)).scalar_one_or_none()
         if photo is None or photo.status == "deleting" or photo.share_ends_at <= datetime.now(UTC):
             raise NotFound()
+        exposed = _exposed(db, photo.current_version_id)
+        # 열람할 수 있는 사진만 신고할 수 있다: 개별 사진은 노출 아동의 보호자만 (상세설계 §3, authz와 같은 규칙)
+        recheck_recipient(db, p, class_id, photo.scope, exposed)
         if body.child_id is not None:
             # 학급 구성원 여부가 아니라 '이 아동'의 본인 verified 관계를 잠금 아래에서 다시 확인 (R4-F3)
             linked = db.execute(
@@ -483,14 +511,7 @@ def report_photo(photo_id: uuid.UUID, body: ReportIn, p: Auth) -> dict[str, bool
                     GuardianLink.status == "verified",
                 )
             ).first()
-            if linked is None:
-                raise NotFound()
-            exposed = db.execute(
-                select(VersionChild.child_id).where(
-                    VersionChild.version_id == photo.current_version_id, VersionChild.child_id == body.child_id
-                )
-            ).first()
-            if exposed is None:
+            if linked is None or body.child_id not in exposed:
                 raise NotFound()
         db.add(Report(photo_id=photo_id, class_id=class_id, reporter_id=p.user_id, kind=body.kind,
                       child_id=body.child_id))

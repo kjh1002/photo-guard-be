@@ -90,18 +90,19 @@ def main():
         db.add(ConsentText(purpose="class_share", version=int(suffix, 16), body="반 친구 가족들에게 얼굴 보여주기", active=True))
         class_id = str(cls.id)
 
-    with client(headers={"Origin": BASE}) as tc, client(headers={"Origin": BASE}) as gc:
-        scenario(Browser(tc).login(f"t-{suffix}", pw), Browser(gc), class_id, suffix, pw)
+    with client(headers={"Origin": BASE}) as tc, client(headers={"Origin": BASE}) as gc, \
+            client(headers={"Origin": BASE}) as g2c:
+        scenario(Browser(tc).login(f"t-{suffix}", pw), Browser(gc), Browser(g2c), class_id, suffix, pw)
     with client() as anon, client(headers={"Origin": "https://evil.example"}) as evil:
         # 쿠키를 한 번도 받지 않은 새 클라이언트: 세션이 없으면 반드시 401 (R4 smoke 무쿠키 시험)
         check(anon.get("/api/identity/me").status_code == 401, "no-cookie /me must be 401")
         check(anon.get(f"/api/photo/classes/{uuid.uuid4()}/photos").status_code == 401, "no-cookie list must be 401")
         check(evil.post("/api/identity/login", json={}).status_code == 403, "foreign Origin must be 403")
-    log.info("7. 외부 출처·비인증 요청 차단 OK")
+    log.info("8. 외부 출처·비인증 요청 차단 OK")
     log.info("SMOKE PASSED")
 
 
-def scenario(t: Browser, g: Browser, class_id: str, suffix: str, pw: str) -> None:
+def scenario(t: Browser, g: Browser, g2: Browser, class_id: str, suffix: str, pw: str) -> None:
     child = ok(t.call("POST", f"/api/identity/classes/{class_id}/children", json={"alias": "하늘"}), 201).json()["child_id"]
     code = ok(t.call("POST", f"/api/identity/classes/{class_id}/invites", json={"child_id": child}), 201).json()["code"]
 
@@ -143,6 +144,25 @@ def scenario(t: Browser, g: Browser, class_id: str, suffix: str, pw: str) -> Non
                                                          "token": format_token(bytes(8)), "reason": "시연 확인"})
     check(ok(lookup).json()["result"] == "unknown", "unknown token lookup")
     log.info("6. 출처 조회(불일치 → 추측 없이 '확인할 수 없어요') OK")
+
+    # 개별(individual) 사진: 동의가 철회된 아동이라도 그 가족에게만 가므로 게시된다. 다른 가족은 404
+    child2 = ok(t.call("POST", f"/api/identity/classes/{class_id}/children", json={"alias": "바다"}), 201).json()["child_id"]
+    code2 = ok(t.call("POST", f"/api/identity/classes/{class_id}/invites", json={"child_id": child2}), 201).json()["code"]
+    ok(g2.call("POST", "/api/identity/register", json={"invite_code": code2, "login_id": f"g2-{suffix}", "password": pw,
+                                                      "display_name": "바다 아빠"}), 201)
+    link2 = next(x for x in ok(t.call("GET", f"/api/identity/classes/{class_id}/guardian-links")).json()
+                 if x["child_id"] == child2)["link_id"]
+    ok(t.call("POST", f"/api/identity/guardian-links/{link2}/decision", json={"decision": "verify"}))
+    g2.login(f"g2-{suffix}", pw)
+    form = {"exposed_child_ids": json.dumps([child]), "full_review_confirmed": "true", "no_exposed_confirmed": "false",
+            "scope": "individual"}
+    solo = ok(t.call("POST", f"/api/photo/classes/{class_id}/photos", data=form,
+                     files={"file": ("x.jpg", jpeg(), "image/jpeg")}), 201).json()["photo_id"]
+    ok(g.call("GET", f"/api/distribution/photos/{solo}/image"))
+    check(g2.call("GET", f"/api/distribution/photos/{solo}/image").status_code == 404, "other family must get 404")
+    check(all(a["photo_id"] != solo for a in ok(g2.call("GET", f"/api/distribution/classes/{class_id}/album")).json()),
+          "other family must not see individual photo in album")
+    log.info("7. 개별 사진: 대상 가족만 열람, 다른 가족 404 OK")
 
 
 if __name__ == "__main__":

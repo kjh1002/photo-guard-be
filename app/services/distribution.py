@@ -62,16 +62,23 @@ class ImageUnavailable(AppError):
     status, code, message = 503, "IMAGE_UNAVAILABLE", "사진을 불러올 수 없어요. 잠시 후 다시 시도해 주세요."
 
 
-def _allowed_versions(db: Session, class_id: uuid.UUID, version_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
-    """노출 아동 전원이 지금도 유효 동의이고 동의 버전이 게시 스냅샷과 같은 버전만 (상세설계 §5 I2)."""
-    version_ids = list(version_ids)
-    snapshots: dict[uuid.UUID, dict[uuid.UUID, int]] = defaultdict(dict)
+Snapshots = dict[uuid.UUID, dict[uuid.UUID, int]]  # version_id → {child_id: 게시 시점 동의 버전}
+
+
+def _snapshots(db: Session, class_id: uuid.UUID, version_ids: Iterable[uuid.UUID]) -> Snapshots:
+    snapshots: Snapshots = defaultdict(dict)
     for r in db.execute(
         select(VersionChild.version_id, VersionChild.child_id, VersionChild.consent_version).where(
-            VersionChild.class_id == class_id, VersionChild.version_id.in_(version_ids)
+            VersionChild.class_id == class_id, VersionChild.version_id.in_(list(version_ids))
         )
     ):
         snapshots[r.version_id][r.child_id] = r.consent_version
+    return snapshots
+
+
+def _consented(db: Session, class_id: uuid.UUID, snapshots: Snapshots) -> set[uuid.UUID]:
+    """노출 아동 전원이 지금도 유효 동의이고 동의 버전이 게시 스냅샷과 같은 버전만 (상세설계 §5 I2). group 전용 —
+    individual 사진은 그 가족에게만 가므로 학급 공개 동의 대상이 아니다 (상세설계 §4)."""
     children = {c for snap in snapshots.values() for c in snap}
     current = {
         r.child_id: ChildConsent(r.effective, r.version)
@@ -83,20 +90,21 @@ def _allowed_versions(db: Session, class_id: uuid.UUID, version_ids: Iterable[uu
             )
         )
     }
-    return {v for v in version_ids if exposure_allowed(snapshots.get(v, {}), current)}
+    return {v for v, snap in snapshots.items() if exposure_allowed(snap, current)}
 
 
 @router.get("/classes/{class_id}/album")
 def album(class_id: uuid.UUID, p: Auth) -> list[dict]:
-    """앨범 목록. 항목은 {photo_id, status, created_at}만 (상세설계 §3 응답 필드 최소화).
+    """앨범 목록. 항목은 {photo_id, scope, status, created_at}만 (상세설계 §3 응답 필드 최소화).
 
+    individual 사진은 담임과 노출 아동의 보호자에게만 보인다 (Principal.can_view).
     차단됐거나 동의 스냅샷이 맞지 않는 사진은 "blocked"로 내려 FE가 '잠시 내려간 사진'으로 표시한다.
     만료·삭제 중 사진은 목록에서 뺀다 (상세설계 §11).
     """
     p.require_member(class_id)
     with transaction(p) as db:
         rows = db.execute(
-            select(Photo.id, Photo.status, Photo.current_version_id, Photo.created_at)
+            select(Photo.id, Photo.scope, Photo.status, Photo.current_version_id, Photo.created_at)
             .where(
                 Photo.class_id == class_id,
                 Photo.status.in_(("active", "blocked")),
@@ -105,11 +113,18 @@ def album(class_id: uuid.UUID, p: Auth) -> list[dict]:
             )
             .order_by(Photo.created_at.desc())
         ).all()
-        allowed = _allowed_versions(db, class_id, (r.current_version_id for r in rows if r.status == "active"))
+        snapshots = _snapshots(db, class_id, (r.current_version_id for r in rows))
+        rows = [r for r in rows if p.can_view(class_id, r.scope, snapshots.get(r.current_version_id, {}))]
+        allowed = _consented(db, class_id, {
+            r.current_version_id: snapshots.get(r.current_version_id, {})
+            for r in rows if r.status == "active" and r.scope == "group"
+        })
     return [
         {
             "photo_id": str(r.id),
-            "status": "active" if r.status == "active" and r.current_version_id in allowed else "blocked",
+            "scope": r.scope,
+            "status": "active" if r.status == "active" and (r.scope == "individual" or r.current_version_id in allowed)
+            else "blocked",
             "created_at": r.created_at.isoformat(),
         }
         for r in rows
@@ -210,11 +225,19 @@ def image(photo_id: uuid.UUID, p: Auth, size: Literal["thumb", "full"] = "thumb"
             _SEND_SLOTS.release()
 
 
+def _deliverable(db: Session, class_id: uuid.UUID, scope: str, version_id: uuid.UUID) -> dict[uuid.UUID, int]:
+    """버전의 노출 아동 스냅샷. group은 동의 조건(I2)까지 만족해야 한다. 실패 시 NotFound."""
+    snapshot = _snapshots(db, class_id, [version_id]).get(version_id, {})  # 노출 아동 없음 = 빈 스냅샷
+    if scope == "group" and version_id not in _consented(db, class_id, {version_id: snapshot}):
+        raise NotFound()
+    return snapshot
+
+
 def _approved_image(photo_id: uuid.UUID, p: Principal, size: Literal["thumb", "full"]) -> bytes:
     # ① 짧은 읽기 트랜잭션: 학급은 요청이 아니라 사진 행에서 정한다. 버전을 확정한다
     with transaction(p) as db:
         photo = db.execute(
-            select(Photo.class_id, Photo.current_version_id)
+            select(Photo.class_id, Photo.scope, Photo.current_version_id)
             .join(SchoolClass, SchoolClass.id == Photo.class_id)
             .where(
                 Photo.id == photo_id,
@@ -225,14 +248,15 @@ def _approved_image(photo_id: uuid.UUID, p: Principal, size: Literal["thumb", "f
         ).one_or_none()
         if photo is None or photo.current_version_id is None:
             raise NotFound()
-        p.require_member(photo.class_id)
-        class_id, version_id = photo.class_id, photo.current_version_id
+        class_id, scope, version_id = photo.class_id, photo.scope, photo.current_version_id
+        # 열람 자격: individual 사진은 담임 또는 노출 아동의 확인된 보호자만 (상세설계 §3, authz 단일 규칙)
+        p.require_viewer(class_id, scope, _deliverable(db, class_id, scope, version_id))
         object_id = db.execute(
             select(PhotoVersion.object_id).where(
                 PhotoVersion.id == version_id, PhotoVersion.photo_id == photo_id, PhotoVersion.class_id == class_id
             )
         ).scalar_one_or_none()
-        if object_id is None or version_id not in _allowed_versions(db, class_id, [version_id]):
+        if object_id is None:
             raise NotFound()
         existing = _existing_token(db, p, class_id, photo_id, version_id)
 
@@ -248,18 +272,19 @@ def _approved_image(photo_id: uuid.UUID, p: Principal, size: Literal["thumb", "f
     not_expired = Photo.share_ends_at > func.clock_timestamp()
     with transaction(p) as db:
         lock_class(db, class_id)
-        recheck_recipient(db, p, class_id)
         still_current = db.execute(
-            select(Photo.id).where(
+            select(Photo.scope).where(
                 Photo.id == photo_id,
                 Photo.class_id == class_id,
                 Photo.status == "active",
                 Photo.current_version_id == version_id,
                 not_expired,
             )
-        ).first()
-        if still_current is None or version_id not in _allowed_versions(db, class_id, [version_id]):
+        ).scalar_one_or_none()
+        if still_current is None:
             raise NotFound()
+        # 수령자 자격(개별 사진이면 노출 아동의 보호자 관계)을 잠금 아래 DB 기준으로 재확인 (상세설계 §5 잠금 규약)
+        recheck_recipient(db, p, class_id, still_current, _deliverable(db, class_id, still_current, version_id))
         still_valid = select(Photo.id).where(Photo.id == photo_id, Photo.class_id == class_id, not_expired).exists()
         if reused:
             # 재사용: 승인 UPDATE는 없지만 위의 재검사를 모두 통과해야 하고, 승인 행이 지금도 있어야 한다

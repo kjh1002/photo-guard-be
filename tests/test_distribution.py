@@ -166,7 +166,7 @@ def test_album_lists_minimal_fields_and_blocked_placeholder(scene):
     _photo(scene["class_a"], {}, status="deleting")
     album = scene["g"].get(f"/api/distribution/classes/{scene['class_a']}/album").json()
     assert {a["photo_id"]: a["status"] for a in album} == {scene["photo"]: "active", blocked: "blocked"}
-    assert all(set(a) == {"photo_id", "status", "created_at"} for a in album)
+    assert all(set(a) == {"photo_id", "scope", "status", "created_at"} for a in album)
     assert _img(scene["g"], blocked).status_code == 404
 
 
