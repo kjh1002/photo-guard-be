@@ -19,6 +19,9 @@ grep -q '^SITE_ADDRESS=' .env || { echo "SITE_ADDRESS missing in .env" >&2; exit
 envval() { grep "^$1=" .env | head -1 | cut -d= -f2-; }
 
 docker compose --profile prod up -d --build --remove-orphans
+# 바인드 마운트된 설정 파일 변경은 up으로 재시작되지 않는다 → 명시적으로 reload
+docker compose exec -T nginx nginx -s reload
+docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 # 스키마·권한·RLS 적용 (멱등). 관리자 URL은 compose 내부망의 postgres를 가리킨다.
 ADMIN_URL="postgresql+psycopg://$(envval POSTGRES_USER):$(envval POSTGRES_PASSWORD)@postgres/$(envval POSTGRES_DB)"
 docker compose run --rm --no-deps -e PG_ADMIN_URL="$ADMIN_URL" identity python -m app.cli migrate
