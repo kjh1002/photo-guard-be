@@ -105,7 +105,9 @@ services:
   nginx:
     <<: *limits
     image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
-    volumes: [./deploy/nginx.conf:/etc/nginx/nginx.conf:ro]
+    # 설정은 디렉터리째 마운트한다 — 파일 하나만 마운트하면 rsync 교체(새 inode) 후 컨테이너가 옛 파일을 본다
+    volumes: [./deploy:/etc/photoguard:ro]
+    command: ["nginx", "-c", "/etc/photoguard/nginx.conf", "-g", "daemon off;"]
     ports: ["127.0.0.1:8080:8080"]
     depends_on: [identity, consent, photo, distribution, verdict, notification]
     networks:
@@ -126,7 +128,7 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS}
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy:/etc/caddy:ro
       - ${FE_DIST:-./deploy/fe-dist}:/srv/fe:ro
       - caddy_data:/data
       - caddy_config:/config
