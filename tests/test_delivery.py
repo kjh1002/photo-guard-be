@@ -1,0 +1,308 @@
+"""결과 전달·SSRF·인증서·미저장 (외부API설계 §6·§11 전달·미저장)."""
+
+import asyncio
+import datetime
+import io
+import ipaddress
+import os
+import secrets
+import ssl
+import tempfile
+import time
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+from fastapi import Request
+from PIL import Image
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+
+from app.core import upload, webhook
+from app.core.config import get_settings
+from app.core.security import redis_client
+from app.services import api
+from photoguard.image import assert_no_metadata
+from tests.conftest import (
+    admin_engine,
+    bearer,
+    browser,
+    complete,
+    jpeg,
+    new_partner,
+    open_session,
+    parse_multipart,
+    session_row,
+    start_callback_server,
+    verify_delivery,
+)
+
+
+def _finish(partner, callback_server, mode, exposed=("k-1",), delay=0.0):
+    callback_server.mode, callback_server.delay = mode, delay
+    created = open_session(partner["key"])
+    r = complete(created["session_token"], list(exposed))
+    assert r.status_code == 200, r.text
+    return created, r.json()
+
+
+def test_delivered_with_verifiable_signature(partner, callback_server):
+    created, body = _finish(partner, callback_server, "ack")
+    sid = created["session_id"]
+    assert body["session_id"] == sid and body["result"] == "delivered"
+    query = parse_qs(urlsplit(body["return_url"]).query)
+    assert query["photoguard_result"] == ["delivered"] and query["photoguard_session"] == [sid]
+    assert len(callback_server.received) == 1
+    received = callback_server.received[0]
+    assert received["path"] == "/photoguard/result" and received["headers"]["Host"].startswith("127.0.0.1:")
+    payload = verify_delivery(received, partner["secret"])  # 수신 예제와 같은 검증 규칙
+    assert payload["version"] == 1 and payload["partner_id"] == partner["id"] and payload["state"] == "opaque-1"
+    assert payload["mode"] == "group" and payload["exposed_child_ids"] == ["k-1"] and payload["rules_version"] == 1
+    assert payload["full_review_confirmed"] is True and payload["no_exposed_confirmed"] is False
+    assert (payload["image"]["width"], payload["image"]["height"]) == (640, 480)
+    photo = parse_multipart(received["headers"]["Content-Type"], received["body"])["photo"][1]
+    assert_no_metadata(photo)  # 정규화된 JPEG만 나간다
+    row = session_row(sid)
+    assert (row["state"], row["mode"], row["exposed_count"], row["delivery_attempts"], row["error_code"]) == \
+        ("delivered", "group", 1, 1, None)
+    assert row["completed_at"] is not None and row["rules_version"] == 1
+    status = bearer(partner["key"]).get(f"/api/v1/sessions/{sid}").json()
+    assert status["state"] == "delivered" and status["exposed_count"] == 1
+    # 종료 뒤: 다시 열기·완료·취소 불가
+    assert browser(created["session_token"]).get("/api/v1/session").status_code == 410
+    assert complete(created["session_token"], ["k-1"]).status_code == 410
+    assert browser(created["session_token"]).post("/api/v1/session/cancel").status_code == 409
+
+
+def test_signature_formula_is_documented_one():
+    secret, ts, payload = "whsec_test", "1700000000", b'{"a":1}'
+    import hashlib
+    import hmac
+
+    assert webhook.sign(secret, ts, payload) == hmac.new(b"whsec_test", b"1700000000." + payload, hashlib.sha256).hexdigest()
+
+
+def test_rejected_4xx_is_failed(partner, callback_server):
+    created, body = _finish(partner, callback_server, "reject")
+    row = session_row(created["session_id"])
+    assert body["result"] == "failed" and (row["state"], row["error_code"], row["delivery_attempts"]) == ("failed", "CALLBACK_REJECTED", 1)
+    assert parse_qs(urlsplit(body["return_url"]).query)["photoguard_result"] == ["failed"]
+    assert browser(created["session_token"]).get("/api/v1/session").status_code == 410
+    assert len(callback_server.received) == 1  # 4xx는 재시도하지 않는다
+
+
+@pytest.mark.parametrize("mode,expected_requests", [("timeout", 2), ("error", 1), ("mismatch", 1), ("big", 1)])
+def test_uncertain_outcomes_are_delivery_unknown_and_never_reopen(partner, callback_server, monkeypatch, mode, expected_requests):
+    monkeypatch.setattr(get_settings(), "callback_deadline_seconds", 2)
+    created, body = _finish(partner, callback_server, mode, delay=1.5)
+    sid = created["session_id"]
+    assert body["result"] == "delivery_unknown"
+    row = session_row(sid)
+    assert row["state"] == "delivery_unknown" and row["error_code"] in ("CALLBACK_UNREACHABLE", "CALLBACK_ERROR")
+    assert len(callback_server.received) == expected_requests
+    token = created["session_token"]
+    assert browser(token).get("/api/v1/session").status_code == 410
+    assert complete(token, ["k-1"]).status_code == 410
+    assert browser(token).post("/api/v1/session/cancel").status_code == 409
+    assert bearer(partner["key"]).get(f"/api/v1/sessions/{sid}").json()["state"] == "delivery_unknown"
+
+
+def test_retry_resends_identical_bytes_with_fresh_signature(partner, callback_server):
+    created, body = _finish(partner, callback_server, "drop")
+    assert body["result"] == "delivery_unknown" and session_row(created["session_id"])["delivery_attempts"] == 2
+    first, second = callback_server.received
+    assert first["body"] == second["body"]
+    assert first["headers"]["PhotoGuard-Delivery-Id"] == second["headers"]["PhotoGuard-Delivery-Id"] == created["session_id"]
+    for received in (first, second):
+        verify_delivery(received, partner["secret"])
+
+
+def test_redirect_is_not_followed(partner, callback_server):
+    created, body = _finish(partner, callback_server, "redirect")
+    assert body["result"] == "failed" and session_row(created["session_id"])["error_code"] == "CALLBACK_REJECTED"
+    assert [r["path"] for r in callback_server.received] == ["/photoguard/result"]
+
+
+def test_ledger_failure_after_ack_is_delivery_unknown(partner, callback_server, monkeypatch):
+    original = api.sessions.move
+
+    def failing_move(session_id, expected, new, owner=None, **values):
+        if new == "delivered":
+            raise OperationalError("UPDATE sessions", {}, Exception("db down"))
+        return original(session_id, expected, new, owner, **values)
+
+    monkeypatch.setattr(api.sessions, "move", failing_move)
+    created, body = _finish(partner, callback_server, "ack")
+    assert body["result"] == "delivery_unknown" and len(callback_server.received) == 1
+    assert session_row(created["session_id"])["state"] == "processing"  # 기록 실패: 다시 열리지 않는다
+    assert browser(created["session_token"]).get("/api/v1/session").status_code == 409
+    assert not redis_client().exists(f"sess:{created['session_id']}")
+
+
+def test_suspended_partner_is_not_called(partner, callback_server):
+    from types import SimpleNamespace
+
+    from app import cli
+
+    created = open_session(partner["key"])
+    cli.suspend_partner(SimpleNamespace(partner_id=partner["id"]))
+    assert complete(created["session_token"], ["k-1"]).status_code == 410
+    assert callback_server.received == [] and session_row(created["session_id"])["state"] == "opened"
+
+
+def test_rotated_webhook_secret_signs_next_delivery(partner, callback_server):
+    from types import SimpleNamespace
+
+    from app import cli
+
+    new_secret = cli.rotate_webhook_secret(SimpleNamespace(partner_id=partner["id"]))
+    _finish(partner, callback_server, "ack")
+    verify_delivery(callback_server.received[0], new_secret)
+    with pytest.raises(AssertionError):
+        verify_delivery(callback_server.received[0], partner["secret"])
+
+
+# ---------------------------------------------------------------- SSRF·TLS
+
+
+def test_live_partner_private_callback_rejected_at_registration(callback_server):
+    for url in ("https://10.0.0.1/cb", "https://127.0.0.1/cb", "https://[::ffff:10.0.0.1]/cb", "https://169.254.169.254/latest",
+                "https://[fe80::1]/cb", "http://example.com/cb", "https://example.com:8443/cb", "https://u:p@example.com/cb",
+                "https://example.com/cb#frag", "ftp://example.com/cb", "https://exa mple.com/"):
+        with pytest.raises(SystemExit):
+            new_partner(env="live", callback=url)
+    with pytest.raises(SystemExit):
+        new_partner(env="live", callback="https://example.com/cb", return_url="http://example.com/return")
+    assert new_partner(env="test", callback=callback_server.url)["id"].startswith("cp_")  # test: http·사설 허용
+
+
+def test_public_address_check_covers_bypass_forms():
+    for bad in ("10.0.0.1", "127.0.0.1", "169.254.169.254", "::1", "::ffff:10.0.0.1", "fe80::1", "224.0.0.1", "0.0.0.0", "100.64.0.1"):
+        assert not webhook._is_public(ipaddress.ip_address(bad)), bad
+    assert webhook._is_public(ipaddress.ip_address("93.184.216.34")) and webhook._is_public(ipaddress.ip_address("2606:2800:220:1:248:1893:25c8:1946"))
+
+
+def test_live_partner_private_address_blocked_at_send_time(partner, callback_server):
+    """등록 뒤 DNS가 사설 주소로 바뀐 상황: 전송 직전 해석 결과로 거부하고 아무것도 보내지 않는다."""
+    created = open_session(partner["key"])
+    with admin_engine.begin() as conn:
+        conn.execute(text("UPDATE partners SET env = 'live', callback_url = 'https://127.0.0.1/photoguard/result'"))
+    r = complete(created["session_token"], ["k-1"])
+    assert r.status_code == 200 and r.json()["result"] == "failed"
+    row = session_row(created["session_id"])
+    assert (row["state"], row["error_code"], row["delivery_attempts"]) == ("failed", "CALLBACK_BLOCKED", 0)
+    assert callback_server.received == []
+
+
+def _self_signed(tmp_path) -> ssl.SSLContext:
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
+            .sign(key, hashes.SHA256()))
+    (tmp_path / "cert.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (tmp_path / "key.pem").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                         serialization.NoEncryption()))
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(tmp_path / "cert.pem", tmp_path / "key.pem")
+    return ctx
+
+
+def test_https_callback_requires_trusted_certificate(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "callback_deadline_seconds", 3)
+    server = start_callback_server(_self_signed(tmp_path))
+    try:
+        partner = new_partner(callback=server.url)
+        created = open_session(partner["key"])
+        r = complete(created["session_token"], ["k-1"])
+        assert r.status_code == 200 and r.json()["result"] == "delivery_unknown"
+        assert session_row(created["session_id"])["error_code"] == "CALLBACK_UNREACHABLE"
+        assert server.received == []  # 핸드셰이크에서 끊겨 본문이 전달되지 않았다
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_pinned_connection_keeps_hostname_for_tls():
+    conn = webhook._PinnedHTTPSConnection("partner.example", "93.184.216.34", 443, 1.0)
+    assert conn.host == "partner.example" and conn._ip == "93.184.216.34"
+    assert conn._context.check_hostname and conn._context.verify_mode == ssl.CERT_REQUIRED
+
+
+# ---------------------------------------------------------------- 미저장
+
+
+def test_nothing_persists_after_complete(partner, callback_server, monkeypatch, tmp_path, logs):
+    spool = tmp_path / "tmp"
+    spool.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(spool))
+    noise = Image.frombytes("RGB", (1700, 1700), os.urandom(1700 * 1700 * 3))
+    big = io.BytesIO()
+    noise.save(big, "PNG", compress_level=0)
+    assert 8 * 1024 * 1024 < len(big.getvalue()) <= 10 * 1024 * 1024  # 기본 스풀 임계값(1MiB)보다 큼
+    created = open_session(partner["key"])
+    sid, token = created["session_id"], created["session_token"]
+    r = complete(token, ["k-1"], data=big.getvalue(), mime="image/png")
+    assert r.status_code == 200 and r.json()["result"] == "delivered"
+    assert list(spool.iterdir()) == []
+    assert not [k for k in redis_client().keys("*") if not k.startswith(b"rl:")]  # 스냅샷·업로드 잠금 모두 사라짐 (레이트리밋 카운터만 남음)
+    with admin_engine.begin() as conn:
+        dump = str(conn.execute(text("SELECT * FROM sessions")).mappings().all())
+    for secret in ("하늘", "서준", "무지개반", "k-1", token, partner["key"], partner["secret"]):
+        assert secret not in dump and all(secret not in line for line in logs), secret
+    assert all("127.0.0.1" not in line for line in logs)  # 콜백 URL 미기록
+    assert any(f"session finished session={sid} result=delivered" in line for line in logs)
+
+
+def test_nothing_persists_after_cancel_or_failure(partner, callback_server, logs):
+    callback_server.mode = "reject"
+    a = open_session(partner["key"])
+    assert browser(a["session_token"]).post("/api/v1/session/cancel").status_code == 200
+    b = open_session(partner["key"])
+    assert complete(b["session_token"], ["k-1"]).json()["result"] == "failed"
+    assert not [k for k in redis_client().keys("*") if not k.startswith(b"rl:")]
+    for secret in ("하늘", a["session_token"], b["session_token"]):
+        assert all(secret not in line for line in logs)
+
+
+def test_slow_upload_body_hits_total_deadline(monkeypatch):
+    """본문을 조금 보내고 멈추는 클라이언트: 전체 수신 상한에서 408로 끝나 슬롯을 계속 잡지 못한다."""
+    monkeypatch.setattr(upload, "UPLOAD_DEADLINE_SECONDS", 0.3)
+    boundary = secrets.token_hex(8)
+    first = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="a"\r\n'
+             "Content-Type: image/jpeg\r\n\r\n").encode() + jpeg()[:100]
+    sent = []
+
+    async def receive():
+        if not sent:
+            sent.append(1)
+            return {"type": "http.request", "body": first, "more_body": True}
+        await asyncio.sleep(3600)  # 이후 바이트를 보내지 않는다
+
+    scope = {"type": "http", "method": "POST", "path": "/", "query_string": b"",
+             "headers": [(b"content-type", f"multipart/form-data; boundary={boundary}".encode())]}
+    started = time.monotonic()
+    with pytest.raises(upload.UploadTimeout):
+        asyncio.run(upload.receive_upload(Request(scope, receive)))
+    assert time.monotonic() - started < 5
+
+
+def test_upload_slot_busy_when_session_lock_held(partner, callback_server):
+    created = open_session(partner["key"])
+    held = redis_client().lock(f"upload-session:{created['session_id']}", timeout=60, thread_local=False)
+    assert held.acquire(blocking=False)
+    try:
+        r = complete(created["session_token"], ["k-1"])
+        assert r.status_code == 503 and r.json()["code"] == "BUSY"
+        assert session_row(created["session_id"])["state"] == "opened"
+    finally:
+        held.release()
+    slots = [upload._upload_slots.acquire(blocking=False) for _ in range(upload.MAX_UPLOADS)]
+    for _ in range(sum(slots)):
+        upload._upload_slots.release()
+    assert all(slots)  # 거부 경로도 프로세스 슬롯을 반납했다
+    assert complete(created["session_token"], ["k-1"]).json()["result"] == "delivered"

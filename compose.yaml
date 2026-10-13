@@ -1,28 +1,13 @@
-# 시연·개발 구성 (기획서 2.4): nginx + 서비스 6개(동일 이미지) + PostgreSQL + Redis
+# 시연·개발 구성: nginx + api(가림 처리 게이트웨이) + PostgreSQL + Redis. 운영(prod 프로필)은 앞에 Caddy.
 # 비밀은 .env 에서만 읽는다 (scripts/gen-env.sh 로 생성). 서비스 포트는 내부망에만 노출.
 # 이미지는 다이제스트로 고정한다 (SW 공급망 보안 가이드라인). 컨테이너마다 메모리·프로세스 수 상한.
 #
 # 클라이언트 IP: nginx만 고정 IP(172.30.250.10)를 가진 edge 망에 두고, uvicorn은 그 주소에서 온
 # X-Forwarded-For만 반영한다 (--proxy-headers --forwarded-allow-ips). 앱은 요청 헤더를 직접 읽지 않는다.
+# 사진·아동 이름은 어떤 볼륨에도 쓰지 않는다: api는 read_only, Redis는 영속화(RDB/AOF) 없음.
 x-limits: &limits
   mem_limit: 1g
   pids_limit: 128
-
-x-svc: &svc
-  <<: *limits
-  build: .
-  restart: unless-stopped
-  read_only: true
-  tmpfs: [/tmp]
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
-  depends_on: [postgres, redis]
-  networks: [default, edge]
-  environment: &svc-env
-    REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-    INVITE_PEPPER: ${INVITE_PEPPER}
-    SESSION_PEPPER: ${SESSION_PEPPER}
-    ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
 
 services:
   postgres:
@@ -32,12 +17,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      SVC_IDENTITY_DB_PASSWORD: ${SVC_IDENTITY_DB_PASSWORD}
-      SVC_CONSENT_DB_PASSWORD: ${SVC_CONSENT_DB_PASSWORD}
-      SVC_PHOTO_DB_PASSWORD: ${SVC_PHOTO_DB_PASSWORD}
-      SVC_DISTRIBUTION_DB_PASSWORD: ${SVC_DISTRIBUTION_DB_PASSWORD}
-      SVC_VERDICT_DB_PASSWORD: ${SVC_VERDICT_DB_PASSWORD}
-      SVC_NOTIFICATION_DB_PASSWORD: ${SVC_NOTIFICATION_DB_PASSWORD}
+      SVC_API_DB_PASSWORD: ${SVC_API_DB_PASSWORD}
       SVC_CLI_DB_PASSWORD: ${SVC_CLI_DB_PASSWORD}
     volumes:
       - ./deploy/db-init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
@@ -50,57 +30,26 @@ services:
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--save", "", "--appendonly", "no"]
     ports: ["127.0.0.1:6379:6379"]
 
-  identity:
-    <<: *svc
-    command: ["uvicorn", "app.services.identity:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log",
+  api:
+    <<: *limits
+    build: .
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [postgres, redis]
+    networks: [default, edge]
+    # 단일 워커: 업로드 슬롯 4·정규화 2는 프로세스당 상한이다. 워커·복제 수를 늘리면 전체 상한도 그만큼 는다
+    command: ["uvicorn", "app.services.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log",
               "--proxy-headers", "--forwarded-allow-ips", "172.30.250.10"]
     environment:
-      <<: *svc-env
-      DATABASE_URL: postgresql+psycopg://svc_identity:${SVC_IDENTITY_DB_PASSWORD}@postgres/${POSTGRES_DB}
-
-  consent:
-    <<: *svc
-    command: ["uvicorn", "app.services.consent:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log",
-              "--proxy-headers", "--forwarded-allow-ips", "172.30.250.10"]
-    environment:
-      <<: *svc-env
-      DATABASE_URL: postgresql+psycopg://svc_consent:${SVC_CONSENT_DB_PASSWORD}@postgres/${POSTGRES_DB}
-
-  photo:
-    <<: *svc
-    command: ["uvicorn", "app.services.photo:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log",
-              "--proxy-headers", "--forwarded-allow-ips", "172.30.250.10"]
-    environment:
-      <<: *svc-env
-      DATABASE_URL: postgresql+psycopg://svc_photo:${SVC_PHOTO_DB_PASSWORD}@postgres/${POSTGRES_DB}
-      STORAGE_KEY: ${STORAGE_KEY}
-    volumes: [objects:/data/objects]
-
-  distribution:
-    <<: *svc
-    command: ["uvicorn", "app.services.distribution:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log",
-              "--proxy-headers", "--forwarded-allow-ips", "172.30.250.10"]
-    environment:
-      <<: *svc-env
-      DATABASE_URL: postgresql+psycopg://svc_distribution:${SVC_DISTRIBUTION_DB_PASSWORD}@postgres/${POSTGRES_DB}
-      STORAGE_KEY: ${STORAGE_KEY}
-    volumes: [objects:/data/objects:ro]
-
-  verdict:
-    <<: *svc
-    command: ["uvicorn", "app.services.verdict:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log",
-              "--proxy-headers", "--forwarded-allow-ips", "172.30.250.10"]
-    environment:
-      <<: *svc-env
-      DATABASE_URL: postgresql+psycopg://svc_verdict:${SVC_VERDICT_DB_PASSWORD}@postgres/${POSTGRES_DB}
-
-  notification:
-    <<: *svc
-    command: ["uvicorn", "app.services.notification:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log",
-              "--proxy-headers", "--forwarded-allow-ips", "172.30.250.10"]
-    environment:
-      <<: *svc-env
-      DATABASE_URL: postgresql+psycopg://svc_notification:${SVC_NOTIFICATION_DB_PASSWORD}@postgres/${POSTGRES_DB}
+      DATABASE_URL: postgresql+psycopg://svc_api:${SVC_API_DB_PASSWORD}@postgres/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      PARTNER_PEPPER: ${PARTNER_PEPPER}
+      SESSION_PEPPER: ${SESSION_PEPPER}
+      SECRETS_KEY: ${SECRETS_KEY}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
 
   nginx:
     <<: *limits
@@ -109,7 +58,7 @@ services:
     volumes: [./deploy:/etc/photoguard:ro]
     command: ["nginx", "-c", "/etc/photoguard/nginx.conf", "-g", "daemon off;"]
     ports: ["127.0.0.1:8080:8080"]
-    depends_on: [identity, consent, photo, distribution, verdict, notification]
+    depends_on: [api]
     networks:
       edge:
         ipv4_address: 172.30.250.10  # 서비스가 프록시 헤더를 신뢰하는 유일한 주소
@@ -142,6 +91,5 @@ networks:
 
 volumes:
   pgdata:
-  objects:
   caddy_data:
   caddy_config:

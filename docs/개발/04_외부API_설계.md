@@ -1,0 +1,130 @@
+# 외부 API(B2B 게이트웨이) 설계 v2
+
+> 2026-10-13 결정: 서비스를 **PG 결제창 방식의 가림 처리 게이트웨이**로 전환한다. 제휴사(알림장 서비스)가 "사진 등록"에서
+> 우리 화면으로 넘기고, 교사가 가림·검수를 마치면 결과(가린 사진 + 노출 아동 목록 + 검수 기록)를 **제휴사 서버로 직접 전달**한다.
+> **우리는 사진을 영속 저장하지 않는다.** 이전 참조 앱은 태그 `v0-reference-app`에 보존하고 코드에서 제거한다.
+> v2: Codex R6 반영 — 인증키/서명비밀 분리, 공개 세션ID/비밀 토큰 분리, PostgreSQL 단일 상태 원장, 전달 불명 상태, 접속 시점 SSRF 검사, 고정 복귀 주소, 멱등키, test/live 제휴사.
+
+## 1. 역할과 경계
+
+| 주체 | 하는 일 | 갖는 데이터 |
+|---|---|---|
+| 제휴사(호스트) 서버 | 세션 생성, 결과 수신·저장, 보호자 배포·앨범·동의 관리 | 사진·아동 정보·동의 — 전부 제휴사 소관 |
+| 우리 서버 | 세션 발급, 화면, 업로드 검증·정규화, 노출 규칙 강제, 결과 전달 | 세션 동안만 Redis에 아동 스냅샷(이름 포함, TTL). 영속 저장은 처리 원장(이름·사진 없음) |
+| 교사 브라우저 | 원본 열기·얼굴 탐지·가림·검수 | 원본 (정상 흐름에서 기기 밖으로 안 나감) |
+
+"사진을 저장하지 않는다"의 정확한 뜻: **처리·전달 중 제한된 메모리에서만 다루고 우리 영속 저장소(DB·Redis·디스크·로그)에 넣지 않는다.** 콜백 재시도도 같은 요청의 메모리 안에서만 한다. 프로세스가 죽으면 자동 재전송은 없다(제휴사가 상태 조회로 확인).
+
+## 2. 제휴사 등록 (CLI, B2B 계약 후 운영자)
+
+```
+python -m app.cli create-partner --name 키즈노트 --env live \
+    --callback https://partner.example/photoguard/result --return https://partner.example/photoguard/return
+```
+출력(1회): `partner_id`, `api_key`, `webhook_secret`. 운영자는 이 출력이 CI·작업 기록에 남지 않게 한다.
+
+| `partners` | |
+|---|---|
+| id `cp_<8hex>`, name, env (`test`/`live`), status (`active`/`suspended`) | |
+| api_key_hash, prev_api_key_hash, prev_key_expires_at | 인증키. `rotate-partner-key`는 새 키 발급 + 이전 키 24시간 중첩. `revoke-partner-key`는 즉시 모두 폐기 |
+| webhook_secret_enc | 서명 비밀. `SECRETS_KEY`(env, 32바이트)로 AES-GCM 암호화 저장. `rotate-webhook-secret` 별도 |
+| callback_url | 결과 수신 주소. live: https·공인 IP만. test: http·localhost·사설 IP 허용 |
+| return_url | 교사 브라우저 복귀 **고정 주소** (세션별 변경 불가) |
+
+API 키 형식 `pk_<env>_<partner_id>_<32바이트 urlsafe>` → 조회는 partner_id, 검증은 `HMAC-SHA256(PARTNER_PEPPER, key)`와 `compare_digest`. 정지된 제휴사는 세션 생성·완료·콜백 전송 모두 거부.
+
+## 3. 세션 상태 원장 (PostgreSQL `sessions`) — 상태의 유일한 기준
+
+| 열 | 설명 |
+|---|---|
+| id `s_<16hex>` | **공개 세션 ID** (로그·콜백·상태조회·복귀 URL에 사용) |
+| token_hash | 비밀 토큰 `st_<32바이트 urlsafe>`의 HMAC(SESSION_PEPPER). 원문은 생성 응답에만 |
+| partner_id, idempotency_key (partner 내 유일, nullable) | |
+| state | `created → opened → processing → delivered` / `delivery_unknown` / `failed` / `cancelled` / `expired` |
+| attempt_id | processing 선점 소유자. 늦게 돌아온 옛 작업이 상태를 덮지 못하게 |
+| modes, state_param(≤128, 제휴사 복귀용 opaque) | |
+| mode, exposed_count, full_review_confirmed, no_exposed_confirmed, rules_version | 완료 시 기록 (아동 id·이름 없음) |
+| delivery_attempts, error_code | 고정 코드만 |
+| created_at, expires_at(+15분), opened_at, completed_at | |
+
+전이는 전부 `UPDATE … WHERE id=:id AND state=:expected [AND attempt_id=:a] RETURNING` — 1행이어야 진행. 네트워크 호출 중 DB 트랜잭션 미보유.
+- `created|opened → cancelled` (브라우저 취소). `processing` 중 취소는 409.
+- `opened → processing`(선점, attempt_id 발급) → 검증·정규화·전송.
+  - 전송 전 확정 실패(검증 422 등) → `opened`로 복귀 (같은 attempt_id 조건).
+  - 콜백 **2xx + ACK 일치** → `delivered`. **4xx(명시적 거절)** → `failed`(error_code) — 재시도 불가, 교사에게 안내.
+  - **타임아웃·연결 오류·5xx·ACK 불일치·DB 갱신 실패** → `delivery_unknown`. 다시 열지 않는다. 교사에게 "전달 확인 불가, 알림장에서 확인" 안내.
+- 만료: `expires_at` 경과는 어느 전이에서도 거부(`expired`로 전환). 재조회·실패가 만료를 연장하지 않음.
+- Redis `sess:<id>`: 아동 스냅샷 `{children, class_name}` JSON, TTL = expires_at. 완료·취소·만료·실패 시 즉시 삭제. Redis 유실 시 세션은 진행 불가(410)이며 DB 상태는 그대로. Redis 영속화(RDB/AOF) 꺼진 설정 유지.
+- 보존: 종료 상태 90일 후 `purge-sessions` (cron 문서화). 이름·아동 id·사진은 어떤 열에도 없음.
+
+## 4. API — 서버 간 (Bearer)
+
+`Authorization: Bearer pk_...`. Origin 검사 없음. 레이트리밋: 인증 전 IP 60/분, 인증 후 partner 세션 생성 60/분·활성 세션 200.
+
+**`POST /api/v1/sessions`** (선택 헤더 `Idempotency-Key` ≤ 64자)
+```json
+{"class_name": "무지개반", "modes": ["group","individual"], "state": "opaque-from-partner",
+ "children": [{"id": "k-1", "name": "하늘", "consent": "granted"},
+              {"id": "k-2", "name": "하늘", "consent": "denied"},
+              {"id": "k-3", "name": "서준", "consent": "unknown"}]}
+```
+검증: children 1~60, id ≤64자 세션 내 유일, name 1~32자, consent ∈ {granted,denied,unknown}, modes ⊂ {group,individual}. 같은 Idempotency-Key + 같은 본문 → 같은 응답, 다른 본문 → 409.
+응답 `201 {"session_id": "s_…", "session_token": "st_…", "url": "https://our/#/s/st_…", "expires_at": "…"}`
+
+**`GET /api/v1/sessions/{session_id}`** → `{session_id, state, mode, exposed_count, delivery_attempts, error_code, created_at, completed_at}`. 인증된 partner의 세션만, 아니면 404. 종료 후 보존기간 동안 조회 가능(Redis 무관).
+
+## 5. API — 브라우저 (헤더 `X-Session-Token`, 쿠키 없음, Origin 검사 적용)
+
+고정 경로 3개. 비밀 토큰은 헤더로만, 경로·쿼리에 절대 넣지 않는다.
+
+- **`GET /api/v1/session`** → `{session_id, partner_name, class_name, children[{id,name,consent}], modes, expires_at, state}`. `created → opened`. `processing/종료 상태` → 409/410 고정 코드.
+- **`POST /api/v1/session/complete`** (multipart ≤ 11MiB): `file`, `mode`, `exposed_child_ids`(JSON), `full_review_confirmed`, `no_exposed_confirmed`.
+  처리 순서: 토큰 검증 → 선점(`opened→processing`, attempt_id) → 슬롯 확보(세션당 1·프로세스당 4; 슬롯은 콜백 종료까지 보유) → multipart 수신(30초 기한, 기존 `_receive_form`·스풀 11MiB) → 메타 필드 검증(아래) → 정규화(`photoguard/image.py` + `jobs.py`) → 콜백 전송(§6) → 원장 갱신 → Redis 삭제 → 응답 `{session_id, result: delivered|delivery_unknown|failed, return_url}`.
+  **노출 규칙(서버 강제)**: `exposed_child_ids ⊂ children.id`·중복 없음·허용 모드 안. `group`: 노출 전원 `granted`. `individual`: 정확히 1명(동의 무관). 빈 목록 ↔ `no_exposed_confirmed=true`. `full_review_confirmed=true`.
+- **`POST /api/v1/session/cancel`** → `{return_url}`.
+
+브라우저 복귀 URL = 제휴사 `return_url` + 쿼리 `photoguard_session=<공개ID>&photoguard_result=<delivered|delivery_unknown|failed|cancelled>&photoguard_state=<state_param>` (URL API로 설정, 기존 동일 키 제거). **이 쿼리는 화면 안내용일 뿐이며 제휴사는 콜백 수신 기록·상태 조회로 결과를 확정한다.**
+
+## 6. 결과 전달 (웹훅)
+
+multipart POST → `callback_url`. 파트 2개: `payload`(application/json, 바이트 고정), `photo`(image/jpeg).
+```json
+{"version": 1, "delivery_id": "s_…", "session_id": "s_…", "partner_id": "cp_…", "state": "opaque-from-partner",
+ "mode": "group", "exposed_child_ids": ["k-1"], "full_review_confirmed": true, "no_exposed_confirmed": false,
+ "rules_version": 1, "image": {"width": 2048, "height": 1365, "sha256": "…", "bytes": 123456}, "completed_at": "…"}
+```
+헤더: `PhotoGuard-Delivery-Id`, `PhotoGuard-Timestamp`(unix초), `PhotoGuard-Signature: v1=<hex HMAC-SHA256(webhook_secret, timestamp + "." + payload_bytes)>`. 수신 측은 (1) 타임스탬프 ±5분 (2) 서명 (3) `sha256(photo) == payload.image.sha256` (4) `(partner_id, delivery_id)` 유일 처리 — 같은 ID·같은 내용은 기존 ACK 반환, 다른 내용은 409. ACK: `200 {"delivery_id": "s_…", "status": "stored"}`.
+- `delivery_id = session_id` (세션당 결과 1개). 재시도는 **같은 메모리 안의 같은 바이트**로만, 타임스탬프·서명만 갱신. 전체 경과 기한 20초(연결·전송·읽기·재시도 포함), 응답 ≤ 4KiB, 리다이렉트 금지, 프록시 환경변수 무시.
+- **접속 시점 SSRF 검사**: 전송 직전 A/AAAA 해석 → live는 전부 공인 주소여야 함(사설·루프백·링크로컬·IPv4-mapped·메타데이터 거부) → **검사한 IP로 연결하되 TLS SNI·인증서 검증은 원래 호스트명**으로 (stdlib `http.client.HTTPSConnection` 서브클래스 ~20줄). 포트는 443(test 제휴사는 등록된 포트), userinfo·fragment 거절.
+- 서명 비밀은 복호화 후 요청 범위에서만 사용. 전송 실패 로그에는 세션 공개 ID·고정 오류코드·상태코드만(URL 본문·응답 본문 금지).
+
+## 7. 보안 요약 (행안부·OWASP API Top10 대응)
+- 인증 경계 분리: Bearer(서버 간) / 세션 토큰(브라우저). 서로 바꿔 넣으면 모두 401. 토큰·키는 해시 비교(`compare_digest`).
+- 비밀 노출 경로 차단: 토큰은 헤더만, fragment는 첫 로딩 후 `history.replaceState`로 제거, nginx·앱 로그는 경로 템플릿·공개 ID만. 새로고침하면 세션 복구 없음("알림장에서 다시 시작").
+- 객체 인가: 상태 조회는 (partner_id, session_id) 조건. 타 제휴사 → 404.
+- SSRF·오픈리다이렉트: §6 접속 시점 검사, 복귀 주소는 등록 고정값.
+- 자원: JSON 16KiB / complete 경로만 11MiB, 슬롯을 콜백 종료까지 보유, partner 활성 세션 상한, Redis fail-closed.
+- 브라우저: `credentials: 'omit'`, CSP·`frame-ancestors 'none'` 유지(iframe 미지원 — 최상위 이동/팝업만), 이름은 텍스트로만 렌더.
+- 감사 최소화: 원장에 이름·아동 id·교사/반 식별자 없음.
+- 비밀: `PARTNER_PEPPER`, `SESSION_PEPPER`, `SECRETS_KEY` 환경변수, 기본값 없음.
+
+## 8. 프론트엔드
+- 라우트 `#/s/<session_token>`만. 로그인·반·앨범·아이 현황 제거. 토큰은 메모리에만, 로딩 즉시 fragment 제거.
+- 흐름: 세션 조회 → (허용 모드 2개면) 단체/개별 선택 → 사진 → 가리기 확인(얼굴 추가·삭제·직접 가리기) → 보여줄 아이 고르기(동의 상태는 세션 값; 동명이인은 id로 구분되므로 목록에 "하늘 (2)"처럼 표시 금지 — 이름만 보이되 선택은 id 기준, 같은 이름이 2명이면 "하늘 · 두 번째" 식 구분 표시) → 올리기 전 확인 → 완료 → 복귀 URL. 취소 → cancel → 복귀.
+- 결과별 안내: delivered "알림장으로 보냈어요", delivery_unknown "보냈지만 확인을 받지 못했어요. 알림장에서 사진이 있는지 확인해 주세요", failed "알림장이 사진을 받지 못했어요".
+- 만료·종료 세션: "이 창은 끝났어요. 알림장으로 돌아가 주세요" + 복귀 버튼.
+
+## 9. 제휴사(호스트) 쪽 — 팀이 별도 제작
+`docs/연동가이드.md` 제공: 세션 생성 curl, 복귀 처리, 콜백 수신·서명 검증·멱등 처리 Python 예제(~30줄), 상태 조회, 오류 코드, test 제휴사 발급.
+
+## 10. 제거·유지
+제거: `app/services/*` 6개, `app/core/{authz,consent_state,storage,lifecycle}.py`, `photoguard/{consent,marking}.py`, RLS·역할 6개, 관련 시험·스모크 단계, 로그인·앨범 FE, STORAGE_KEY·objects 볼륨.
+유지: `app/core/{app_factory,config,db,errors,security,jobs}.py`(인증 부분 교체), `photoguard/image.py`, `photo.py`의 `_receive_form`·스풀·슬롯 로직(새 모듈로 이동), 점검 스크립트·CI·Caddy·nginx(경로 갱신).
+DB 역할: `svc_api`(partners SELECT, sessions SELECT/INSERT/UPDATE), `svc_cli`(partners 전체, sessions DELETE), 관리자(마이그레이션).
+
+## 11. 시험 (필수)
+인증: 키 위조·타 제휴사·정지·폐기·중첩 교체 / 세션 토큰·API 키 교차 사용 401 / 토큰이 경로·로그에 없음.
+세션: 멱등키 동일·상이 / 만료 / 동시 complete 1건만 / processing 중 cancel 409 / 옛 attempt의 늦은 복귀 무시 / Redis 유실 410.
+규칙: 미동의 노출 422, individual 2명 422, 세션 밖 id 422, 모드 불허 422.
+전달: 서명·타임스탬프 검증 가능(수신 예제로) / 4xx→failed / 타임아웃·5xx·ACK 불일치→delivery_unknown·재개 불가 / 재시도 바이트 동일 / 사설 IP 해석 시 live 거부 / 리다이렉트 미추종.
+미저장: 완료·실패·취소·kill 후 Redis 이름 없음·DB 이름 없음·임시파일 없음·로그에 토큰·이름 없음.

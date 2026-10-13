@@ -1,0 +1,73 @@
+"""인증 의존성 2개 — 서버 간(Bearer API 키)과 브라우저(세션 토큰 헤더)를 분리한다 (외부API설계 §4·§5·§7).
+
+서로 바꿔 넣으면 형식 검사에서 401. 모든 라우트는 둘 중 정확히 하나를 선언해야 한다 (app_factory가 기동 시 확인).
+"""
+
+import hmac
+import re
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import Depends, Request
+from sqlalchemy import select
+
+from app.core.app_factory import auth_dependency
+from app.core.db import transaction
+from app.core.errors import Unauthenticated
+from app.core.security import client_ip, partner_key_hash, rate_limit, security_event, session_token_hash
+from app.core.sessions import expire_if_due
+from app.models import Partner, Session
+
+# pk_<env>_<partner_id>_<32바이트 urlsafe> / st_<32바이트 urlsafe>. 고정 형식 밖은 조회 없이 거부
+_API_KEY = re.compile(r"pk_(test|live)_(cp_[0-9a-f]{8})_[A-Za-z0-9_-]{43}")
+_SESSION_TOKEN = re.compile(r"st_[A-Za-z0-9_-]{43}")
+
+
+def _key_matches(partner: Partner, digest: bytes) -> bool:
+    if partner.api_key_hash is not None and hmac.compare_digest(digest, partner.api_key_hash):
+        return True
+    # 정상 교체 중첩 기간의 이전 키. 폐기(revoke)는 둘 다 NULL이므로 여기서 통과하지 못한다
+    return (
+        partner.prev_api_key_hash is not None
+        and partner.prev_key_expires_at is not None
+        and partner.prev_key_expires_at > datetime.now(UTC)
+        and hmac.compare_digest(digest, partner.prev_api_key_hash)
+    )
+
+
+@auth_dependency
+def require_partner(request: Request) -> Partner:
+    """`Authorization: Bearer pk_…` → partner_id로 조회, HMAC 비교, 활성 상태 확인."""
+    rate_limit("auth", client_ip(request), 60, 60)  # 인증 전 접속 IP 기준 (보안-16 반복 인증시도 제한)
+    header = request.headers.get("authorization", "")
+    match = _API_KEY.fullmatch(header.removeprefix("Bearer ")) if header.startswith("Bearer ") else None
+    if match is None:
+        security_event("partner_rejected")
+        raise Unauthenticated()
+    digest = partner_key_hash(match.group(0))
+    with transaction() as db:
+        partner = db.get(Partner, match.group(2))
+    if partner is None or partner.env != match.group(1) or partner.status != "active" or not _key_matches(partner, digest):
+        security_event("partner_rejected")
+        raise Unauthenticated()
+    return partner
+
+
+@auth_dependency
+def require_session(request: Request) -> Session:
+    """`X-Session-Token: st_…` → 토큰 HMAC으로 조회. 만료 시각이 지난 세션은 여기서 expired로 전환한다."""
+    token = request.headers.get("x-session-token", "")
+    if _SESSION_TOKEN.fullmatch(token) is None:
+        security_event("session_rejected")
+        raise Unauthenticated()
+    with transaction() as db:
+        session = db.execute(select(Session).where(Session.token_hash == session_token_hash(token))).scalar_one_or_none()
+    if session is None:
+        security_event("session_rejected")
+        raise Unauthenticated()
+    expire_if_due(session)
+    return session
+
+
+PartnerDep = Annotated[Partner, Depends(require_partner)]
+SessionDep = Annotated[Session, Depends(require_session)]

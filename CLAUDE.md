@@ -21,8 +21,16 @@
 - 마감 10/30(금) 18시.
 
 ## 작업 규칙
-- 기획서의 6개 서비스(identity·consent·photo·distribution·verdict·notification)는 `app/` 아래 모듈로 시작한다.
+- **구조(2026-10-13 전환, `docs/개발/04_외부API_설계.md` v2가 기준)**: 단일 API 앱 `app/services/api.py` = `create_app("api", [partner_router, browser_router])`.
+  서버 간 라우트는 `require_partner`(Bearer `pk_…`), 브라우저 라우트는 `require_session`(`X-Session-Token: st_…`) — 모든 라우트가
+  둘 중 정확히 하나를 선언한다 (`app_factory._assert_guarded`가 기동 시 검사, `tests/test_auth.py`가 시험). 쿠키·CSRF 토큰 없음.
+- 상태의 유일한 기준은 PostgreSQL `sessions` 원장. 전이는 `app/core/sessions.move()`(조건부 UPDATE, attempt_id)로만.
+  Redis에는 동결된 아동 스냅샷만(TTL, 종료 시 삭제). 사진·이름은 DB·디스크·로그에 넣지 않는다.
+- 외부로 나가는 HTTP는 `app/core/webhook.py`뿐 (접속 시점 SSRF 검사, 검사한 IP + 원래 호스트명 TLS). 다른 곳에서 URL을 열지 않는다.
+- DB 역할: API는 `svc_api`(partners SELECT, sessions SELECT/INSERT/UPDATE), CLI는 `svc_cli`, 마이그레이션은 관리자 (`migrations/security.sql`).
 - 보안 관련 구현에는 근거 항목을 주석으로 남긴다. 예: `# 시큐어코딩가이드 입력데이터검증-SQL 삽입`
 - 새 의존성은 `requirements*.txt`에 버전 고정(`==`), 라이선스 확인 (공급망 가이드라인).
-- 커밋 전: `./scripts/check.sh` (시험 전용 DB 필수: `PG_TEST_DB=photoguard_tN REDIS_TEST_DB=N`). 의존성 변경 시 `requirements.lock` 재생성(Dockerfile 주석)
+- 금지: `print`, `random`, `pickle`, `eval`, `subprocess`, `xml.*`, f-string/문자열 결합 SQL, 비밀 기본값, `except Exception`(최외곽 1곳만).
+- 커밋 전: `./scripts/check.sh` (시험 전용 DB 필수: `PG_TEST_DB=photoguard_tN REDIS_TEST_DB=N`; 모델 변경 시 시험 DB 재생성 후 `migrate`).
+  의존성 변경 시 `requirements.lock` 재생성(Dockerfile 주석). `.env`를 source한 셸에서 `docker compose up`을 실행하지 않는다.
 - 시스템 구성도: `docs/구성도/`

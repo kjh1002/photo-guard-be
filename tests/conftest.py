@@ -1,24 +1,36 @@
-"""통합시험 하네스: compose의 실제 PostgreSQL·Redis를 사용한다 (상세설계 §14).
+"""통합시험 하네스: compose의 실제 PostgreSQL·Redis를 사용한다 (외부API설계 §11).
 
-- 서비스마다 실제 DB 역할(svc_*)로 접속해 GRANT·RLS까지 검증한다.
-- `gateway`는 nginx처럼 /api/<서비스>/ 경로로 각 서비스 앱에 분배하는 시험용 ASGI 앱이다.
+- API는 실제 역할 svc_api로 접속해 GRANT까지 검증한다. 제휴사는 CLI 함수(svc_cli)로 만든다.
+- `callback_server`: 표준 라이브러리 스레드 HTTP 서버가 제휴사 콜백 수신처 역할을 한다 (앱이 프로세스 안에서 실행되므로 127.0.0.1 접근 가능).
 - 각 시험 전에 모든 테이블을 비우고 Redis를 초기화한다.
 """
 
-import atexit
+import hashlib
+import hmac
+import io
+import json
+import logging
 import os
 import re
 import secrets
-import shutil
-import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 from sqlalchemy.engine import URL
 
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
-SERVICES = ("identity", "consent", "photo", "distribution", "verdict", "notification")
 ORIGIN = "https://testserver"
+RETURN_URL = "https://partner.example/photoguard/return?class=c-55&photoguard_result=stale"
+CHILDREN = [
+    {"id": "k-1", "name": "하늘", "consent": "granted"},
+    {"id": "k-2", "name": "하늘", "consent": "denied"},
+    {"id": "k-3", "name": "서준", "consent": "unknown"},
+]
 
 
 def _load_env() -> dict[str, str]:
@@ -29,8 +41,7 @@ def _load_env() -> dict[str, str]:
 
 
 _env = _load_env()
-# 시험은 매번 모든 테이블을 비우므로 시험 전용 DB·Redis DB를 반드시 명시해야 한다 (R3-F4·R4-F1: 개발 데이터 삭제 방지)
-# DB 이름은 정확한 형식만 허용하고, URL은 문자열 결합이 아니라 URL.create로 만든다 (쿼리 문자열 주입 차단)
+# 시험은 매번 모든 테이블을 비우므로 시험 전용 DB·Redis DB를 반드시 명시해야 한다 (개발 데이터 삭제 방지)
 TEST_DB = os.environ.get("PG_TEST_DB", "")
 if not re.fullmatch(r"photoguard_t[0-9]+", TEST_DB) or TEST_DB == _env["POSTGRES_DB"]:
     pytest.exit("set PG_TEST_DB=photoguard_tN (a dedicated test database) — see scripts/check.sh", returncode=2)
@@ -38,129 +49,231 @@ try:
     TEST_REDIS_DB = int(os.environ.get("REDIS_TEST_DB", ""))
 except ValueError:
     TEST_REDIS_DB = 0
-if not 1 <= TEST_REDIS_DB <= 15:  # 정규화한 정수만 사용 ("00" 등으로 0번 DB를 가리키지 못함)
+if not 1 <= TEST_REDIS_DB <= 15:
     pytest.exit("set REDIS_TEST_DB=N (1..15, dedicated to tests)", returncode=2)
 
 
 def _pg_url(user: str, password: str) -> str:
-    url = URL.create(
-        drivername="postgresql+psycopg", username=user, password=password,
-        host="127.0.0.1", port=5432, database=TEST_DB,
-    )
+    url = URL.create(drivername="postgresql+psycopg", username=user, password=password, host="127.0.0.1", port=5432,
+                     database=TEST_DB)
     return url.render_as_string(hide_password=False)
 
 
-for _svc in SERVICES:
-    os.environ[f"DATABASE_URL_{_svc.upper()}"] = _pg_url(f"svc_{_svc}", _env[f"SVC_{_svc.upper()}_DB_PASSWORD"])
-os.environ["DATABASE_URL"] = os.environ["DATABASE_URL_IDENTITY"]
+os.environ["DATABASE_URL"] = _pg_url("svc_api", _env["SVC_API_DB_PASSWORD"])
 os.environ["PG_ADMIN_URL"] = _pg_url(_env["POSTGRES_USER"], _env["POSTGRES_PASSWORD"])
 os.environ["PG_CLI_URL"] = _pg_url("svc_cli", _env["SVC_CLI_DB_PASSWORD"])
 os.environ["REDIS_URL"] = f"redis://:{_env['REDIS_PASSWORD']}@127.0.0.1:6379/{TEST_REDIS_DB}"
-_storage_dir = tempfile.mkdtemp(prefix="pg-objects-")
-atexit.register(shutil.rmtree, _storage_dir, ignore_errors=True)  # 시험 종료 시 임시 저장소 삭제
-os.environ["STORAGE_DIR"] = _storage_dir
-os.environ["INVITE_PEPPER"] = _env["INVITE_PEPPER"]
-os.environ["SESSION_PEPPER"] = _env["SESSION_PEPPER"]
-os.environ["STORAGE_KEY"] = _env["STORAGE_KEY"]
+for _key in ("PARTNER_PEPPER", "SESSION_PEPPER", "SECRETS_KEY"):
+    os.environ[_key] = _env[_key]
 os.environ["ALLOWED_ORIGINS"] = f'["{ORIGIN}"]'
 
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine, func, select, update  # noqa: E402
-from sqlalchemy.orm import Session  # noqa: E402
+from sqlalchemy import create_engine, func, select, text  # noqa: E402
 
-from app.core.security import hash_password, redis_client  # noqa: E402
-from app.models import Base, ClassTeacher, ConsentText, Photo, SchoolClass, User  # noqa: E402
-from app.services import consent, distribution, identity, notification, photo, verdict  # noqa: E402
+from app import cli  # noqa: E402
+from app.core.security import redis_client  # noqa: E402
+from app.models import Base  # noqa: E402
+from app.services import api  # noqa: E402
 
 admin_engine = create_engine(os.environ["PG_ADMIN_URL"], hide_parameters=True)
-# 시험 세션마다 새로 만드는 시험 계정 비밀번호 (소스에 고정값 없음)
-PASSWORD = secrets.token_urlsafe(16)
-APPS = {
-    "identity": identity.app, "consent": consent.app, "photo": photo.app,
-    "distribution": distribution.app, "verdict": verdict.app, "notification": notification.app,
-}
-
-
-def gateway():
-    async def app(scope, receive, send):
-        if scope["type"] == "http":
-            parts = scope["path"].split("/")
-            target = APPS.get(parts[2]) if len(parts) > 2 and parts[1] == "api" else None
-            if target is not None:
-                await target(scope, receive, send)
-                return
-            await send({"type": "http.response.start", "status": 404, "headers": []})
-            await send({"type": "http.response.body", "body": b""})
-
-    return app
 
 
 @pytest.fixture(autouse=True)
 def clean_state():
     with admin_engine.begin() as conn:
-        # 파괴 작업 직전에 실제 접속 대상을 다시 확인한다 (R4-F1)
+        # 파괴 작업 직전에 실제 접속 대상을 다시 확인한다
         if conn.execute(select(func.current_database())).scalar_one() != TEST_DB:
             pytest.exit("connected database is not the test database", returncode=2)
-        conn.execute(update(Photo).values(current_version_id=None))  # photos ↔ photo_versions 순환 참조 해제
         for table in reversed(Base.metadata.sorted_tables):
             conn.execute(table.delete())
     redis_client().flushdb()
     yield
 
 
-class Api:
-    """브라우저처럼 쿠키를 유지하고, 로그인 후 CSRF 토큰을 자동으로 붙이는 시험 클라이언트."""
+# ---------------------------------------------------------------- HTTP 클라이언트·요청 도우미
 
+
+def client(**headers) -> TestClient:
+    return TestClient(api.app, base_url=ORIGIN, headers={"Origin": ORIGIN, **headers})
+
+
+def bearer(key: str) -> TestClient:
+    return client(Authorization=f"Bearer {key}")
+
+
+def browser(token: str) -> TestClient:
+    return client(**{"X-Session-Token": token})
+
+
+def session_body(**over) -> dict:
+    return {"class_name": "무지개반", "modes": ["group", "individual"], "state": "opaque-1", "children": CHILDREN, **over}
+
+
+def create_session(key: str, body: dict | None = None, **headers):
+    return bearer(key).post("/api/v1/sessions", json=body or session_body(), headers=headers)
+
+
+def open_session(key: str, body: dict | None = None) -> dict:
+    """세션 생성 + 브라우저 조회(opened). 생성 응답을 돌려준다."""
+    created = create_session(key, body)
+    assert created.status_code == 201, created.text
+    opened = browser(created.json()["session_token"]).get("/api/v1/session")
+    assert opened.status_code == 200, opened.text
+    return created.json()
+
+
+def jpeg(size=(640, 480)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, (120, 160, 200)).save(out, "JPEG")
+    return out.getvalue()
+
+
+def complete(token: str, exposed: list[str], mode: str = "group", data: bytes | None = None, mime: str = "image/jpeg",
+             full_review: bool = True, no_exposed: bool | None = None):
+    form = {
+        "mode": mode, "exposed_child_ids": json.dumps(exposed),
+        "full_review_confirmed": "true" if full_review else "false",
+        "no_exposed_confirmed": "true" if (not exposed if no_exposed is None else no_exposed) else "false",
+    }
+    return browser(token).post("/api/v1/session/complete", data=form, files={"file": ("x.jpg", data or jpeg(), mime)})
+
+
+def session_row(session_id: str):
+    with admin_engine.begin() as conn:
+        return conn.execute(text("SELECT * FROM sessions WHERE id = :id"), {"id": session_id}).mappings().one()
+
+
+def force(session_id: str, **values) -> None:
+    """시험용 상태 강제 (관리자 접속). 만료는 expires_at를 과거로 돌린다."""
+    sets = ", ".join(f"{k} = :{k}" for k in values)
+    with admin_engine.begin() as conn:
+        conn.execute(text(f"UPDATE sessions SET {sets} WHERE id = :id"), {"id": session_id, **values})  # noqa: S608 시험 전용
+
+
+# ---------------------------------------------------------------- 제휴사·콜백 서버
+
+
+class _Handler(BaseHTTPRequestHandler):
+    """제휴사 수신처 흉내. server.mode로 응답을 고른다: ack·reject·error·mismatch·redirect·drop·sleep·big."""
+
+    def log_message(self, *args):  # 시험 출력에 요청 라인을 남기지 않는다
+        pass
+
+    def do_POST(self):
+        srv = self.server
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        srv.received.append({"path": self.path, "headers": dict(self.headers), "body": body})
+        mode = srv.mode
+        if mode == "sleep":
+            time.sleep(srv.delay)
+            mode = "ack"
+        if mode == "drop":
+            self.close_connection = True  # 응답 없이 끊는다 (연결 오류 → 재시도)
+            return
+        if mode == "timeout":
+            time.sleep(srv.delay)
+            return
+        if mode == "redirect":
+            self.send_response(302)
+            self.send_header("Location", "/elsewhere")
+            self.end_headers()
+            return
+        status, payload = {
+            "ack": (200, {"delivery_id": self.headers.get("PhotoGuard-Delivery-Id"), "status": "stored"}),
+            "reject": (400, {"error": "bad"}),
+            "error": (500, {"error": "boom"}),
+            "mismatch": (200, {"delivery_id": self.headers.get("PhotoGuard-Delivery-Id"), "status": "queued"}),
+            "big": (200, {"pad": "x" * 5000}),
+        }[mode]
+        raw = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    do_GET = do_POST
+
+
+def start_callback_server(tls_context=None) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    if tls_context is not None:
+        server.socket = tls_context.wrap_socket(server.socket, server_side=True)
+    server.mode, server.received, server.delay = "ack", [], 0.0
+    scheme = "https" if tls_context is not None else "http"
+    server.url = f"{scheme}://127.0.0.1:{server.server_address[1]}/photoguard/result"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+@pytest.fixture
+def callback_server():
+    server = start_callback_server()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def new_partner(env: str = "test", callback: str | None = None, return_url: str = RETURN_URL, name: str = "키즈노트") -> dict:
+    """CLI 함수로 제휴사 등록. 발급값을 돌려준다 (시험에서만 캡처)."""
+    args = SimpleNamespace(name=name, env=env, callback=callback, return_url=return_url)
+    partner_id, key, secret = cli.create_partner(args)
+    return {"id": partner_id, "key": key, "secret": secret, "callback": callback}
+
+
+@pytest.fixture
+def partner(callback_server) -> dict:
+    return new_partner(callback=callback_server.url)
+
+
+# ---------------------------------------------------------------- 수신 측 검증 (연동가이드 예제와 같은 규칙)
+
+
+def parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[dict, bytes]]:
+    boundary = content_type.split("boundary=", 1)[1].encode()
+    parts = {}
+    for chunk in body.split(b"--" + boundary)[1:-1]:
+        head, _, content = chunk[2:].partition(b"\r\n\r\n")  # 앞 CRLF 제거
+        headers = dict(line.split(": ", 1) for line in head.decode().split("\r\n"))
+        name = headers["Content-Disposition"].split('name="', 1)[1].split('"', 1)[0]
+        parts[name] = (headers, content[:-2])  # 뒤 CRLF 제거
+    return parts
+
+
+def verify_delivery(received: dict, secret: str) -> dict:
+    """타임스탬프 창 → 서명 → 사진 해시 → delivery_id. 통과하면 payload를 돌려준다."""
+    headers = received["headers"]
+    parts = parse_multipart(headers["Content-Type"], received["body"])
+    payload_bytes, photo = parts["payload"][1], parts["photo"][1]
+    timestamp = headers["PhotoGuard-Timestamp"]
+    assert abs(time.time() - int(timestamp)) <= 300
+    expected = "v1=" + hmac.new(secret.encode(), f"{timestamp}.".encode() + payload_bytes, hashlib.sha256).hexdigest()
+    assert hmac.compare_digest(expected, headers["PhotoGuard-Signature"])
+    payload = json.loads(payload_bytes)
+    assert hashlib.sha256(photo).hexdigest() == payload["image"]["sha256"] and len(photo) == payload["image"]["bytes"]
+    assert payload["delivery_id"] == headers["PhotoGuard-Delivery-Id"] == payload["session_id"]
+    return payload
+
+
+class LogCapture(logging.Handler):
     def __init__(self):
-        self.client = TestClient(gateway(), base_url=ORIGIN, headers={"Origin": ORIGIN})
-        self.csrf = ""
+        super().__init__()
+        self.lines: list[str] = []
 
-    def request(self, method: str, url: str, **kwargs):
-        headers = kwargs.pop("headers", {})
-        if self.csrf:
-            headers.setdefault("X-CSRF-Token", self.csrf)
-        return self.client.request(method, url, headers=headers, **kwargs)
-
-    def get(self, url, **kw):
-        return self.request("GET", url, **kw)
-
-    def post(self, url, **kw):
-        return self.request("POST", url, **kw)
-
-    def put(self, url, **kw):
-        return self.request("PUT", url, **kw)
-
-    def delete(self, url, **kw):
-        return self.request("DELETE", url, **kw)
-
-    def login(self, login_id: str, password: str = PASSWORD):
-        r = self.post("/api/identity/login", json={"login_id": login_id, "password": password})
-        assert r.status_code == 200, r.text
-        self.csrf = self.get("/api/identity/me").json()["csrf_token"]
-        return self
+    def emit(self, record):
+        self.lines.append(self.format(record))
 
 
 @pytest.fixture
-def api():
-    return Api
+def logs():
+    """앱 로거는 propagate=False라 caplog가 받지 못한다. 직접 핸들러를 붙인다."""
+    handler = LogCapture()
+    for name in ("photoguard", "photoguard.cli"):
+        logging.getLogger(name).addHandler(handler)
+    yield handler.lines
+    for name in ("photoguard", "photoguard.cli"):
+        logging.getLogger(name).removeHandler(handler)
 
 
-@pytest.fixture
-def world():
-    """교사 2명, 학급 2개(A·B), 각 학급 아동 2명, 활성 동의문. CLI와 동일하게 관리자 계정으로 생성."""
-    with Session(admin_engine) as db, db.begin():
-        a, b = SchoolClass(name="무지개반"), SchoolClass(name="햇살반")
-        t1 = User(role="teacher", login_id="teacher-a", display_name="김선생", password_hash=hash_password(PASSWORD))
-        t2 = User(role="teacher", login_id="teacher-b", display_name="이선생", password_hash=hash_password(PASSWORD))
-        db.add_all([a, b, t1, t2])
-        db.flush()
-        db.add_all([
-            ClassTeacher(class_id=a.id, teacher_id=t1.id, can_lookup_provenance=True),
-            ClassTeacher(class_id=b.id, teacher_id=t2.id),
-            ConsentText(purpose="class_share", version=1, body="반 친구 가족들에게 얼굴 보여주기", active=True),
-        ])
-        return {"class_a": str(a.id), "class_b": str(b.id), "teacher_a": "teacher-a", "teacher_b": "teacher-b"}
-
-
-def new_login_id() -> str:
-    return "g-" + secrets.token_hex(4)
+def new_token() -> str:
+    return "st_" + secrets.token_urlsafe(32)

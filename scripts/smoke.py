@@ -1,27 +1,37 @@
-"""실제 compose 스택(nginx → 서비스 6개)으로 시연 시나리오를 확인한다 (기획서 2.7 시연 순서).
+"""실제 compose 스택(nginx → api)으로 연동 시나리오를 확인한다 (외부API설계 §11).
 
-    PG_CLI_URL=... python scripts/smoke.py http://localhost:8080
+    PG_CLI_URL=postgresql+psycopg://svc_cli:<SVC_CLI_DB_PASSWORD>@127.0.0.1:5432/photoguard \\
+        python scripts/smoke.py http://localhost:8080 [--callback-host HOST]
 
-교사·학급·동의문은 운영 CLI 함수로 만들고, 나머지는 모두 HTTP로 진행한다.
+제휴사 수신처는 이 스크립트 안의 작은 HTTP 서버(0.0.0.0:임의 포트)가 맡는다. api 컨테이너가 이 호스트에 닿을 주소가 필요하다.
+  - Docker Desktop(macOS/Windows): 기본값 `host.docker.internal`
+  - Linux 서버: docker 브리지 주소 (예: `--callback-host 172.17.0.1`, `ip -4 addr show docker0`)
+제휴사 등록은 CLI 함수(svc_cli)로 하고, 나머지는 전부 HTTP로 진행한다. PARTNER_PEPPER·SECRETS_KEY 등은 .env에서 읽는다.
 """
 
+import argparse
+import hashlib
+import hmac
 import io
 import json
 import logging
-import secrets
+import os
 import sys
-import uuid
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
-from PIL import Image
-from sqlalchemy.orm import Session
+from PIL import Image, ImageDraw
 
-from app.cli import cli_engine
-from app.core.security import hash_password
-from app.models import ClassTeacher, ConsentText, SchoolClass, User
-from photoguard.marking import format_token
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # 레포 루트에서 app 패키지를 찾는다
+os.environ.setdefault("DATABASE_URL", os.environ.get("PG_CLI_URL", ""))  # 설정 로딩용. 스모크는 svc_cli만 쓴다
+os.environ.setdefault("REDIS_URL", "redis://unused")
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
+from app import cli  # noqa: E402
+
 log = logging.getLogger("smoke")
 
 
@@ -32,139 +42,160 @@ def check(cond, msg: str) -> None:
         sys.exit(1)
 
 
-class Browser:
-    """localhost는 브라우저에서 보안 컨텍스트라 __Host-/Secure 쿠키가 동작한다. httpx는 http에서 Secure 쿠키를
-    보내지 않으므로 쿠키를 직접 들고 다닌다."""
-
-    def __init__(self, client: httpx.Client):
-        self.c = client
-        self.cookie = ""
-        self.csrf = ""
-
-    def call(self, method, url, **kw):
-        headers = kw.pop("headers", {})
-        if self.cookie:
-            headers["Cookie"] = self.cookie
-        if self.csrf:
-            headers["X-CSRF-Token"] = self.csrf
-        r = self.c.request(method, url, headers=headers, **kw)
-        for raw in r.headers.get_list("set-cookie"):
-            if raw.startswith("__Host-pg_session="):
-                check("Secure" in raw and "HttpOnly" in raw and "SameSite=strict" in raw, "session cookie flags")
-                self.cookie = raw.split(";", 1)[0]
-        return r
-
-    def login(self, login_id, password):
-        r = self.call("POST", "/api/identity/login", json={"login_id": login_id, "password": password})
-        check(r.status_code == 200, f"login {r.status_code}")
-        self.csrf = self.call("GET", "/api/identity/me").json()["csrf_token"]
-        return self
+# ---------------------------------------------------------------- 가짜 제휴사 수신처 (연동가이드의 검증 규칙)
 
 
-def jpeg() -> bytes:
-    buf = io.BytesIO()
-    Image.new("RGB", (800, 600), (120, 160, 200)).save(buf, "JPEG")
-    return buf.getvalue()
+class Receiver(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        srv = self.server
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        delivery_id = self.headers.get("PhotoGuard-Delivery-Id", "")
+        try:
+            payload = self._verify(body)
+        except ValueError as exc:
+            srv.errors.append(str(exc))
+            self._reply(400, {"error": "verification failed"})
+            return
+        digest = hashlib.sha256(body).hexdigest()
+        stored = srv.deliveries.get(delivery_id)
+        if stored is not None and stored != digest:  # 같은 ID·다른 내용
+            self._reply(409, {"error": "conflict"})
+            return
+        srv.deliveries[delivery_id] = digest  # 같은 ID·같은 내용이면 기존 ACK 반환 (멱등)
+        srv.payloads.append(payload)
+        self._reply(200, {"delivery_id": delivery_id, "status": "stored"})
+
+    def _verify(self, body: bytes) -> dict:
+        boundary = self.headers["Content-Type"].split("boundary=", 1)[1].encode()
+        parts = {}
+        for chunk in body.split(b"--" + boundary)[1:-1]:
+            head, _, content = chunk[2:].partition(b"\r\n\r\n")
+            name = head.split(b'name="', 1)[1].split(b'"', 1)[0].decode()
+            parts[name] = content[:-2]
+        timestamp = self.headers.get("PhotoGuard-Timestamp", "0")
+        if abs(time.time() - int(timestamp)) > 300:
+            raise ValueError("timestamp window")
+        expected = "v1=" + hmac.new(self.server.secret.encode(), f"{timestamp}.".encode() + parts["payload"],
+                                    hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, self.headers.get("PhotoGuard-Signature", "")):
+            raise ValueError("signature")
+        payload = json.loads(parts["payload"])
+        if hashlib.sha256(parts["photo"]).hexdigest() != payload["image"]["sha256"]:
+            raise ValueError("photo hash")
+        if payload["delivery_id"] != self.headers.get("PhotoGuard-Delivery-Id"):
+            raise ValueError("delivery id")
+        return payload
+
+    def _reply(self, status: int, body: dict) -> None:
+        raw = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
 
 
-def ok(r, code=200):
-    check(r.status_code == code, f"{r.request.method} {r.url.path} → {r.status_code}, expected {code}")
+def start_receiver(secret: str) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("", 0), Receiver)  # 모든 인터페이스: api 컨테이너가 호스트의 이 수신처에 닿아야 한다
+    server.secret, server.errors, server.deliveries, server.payloads = secret, [], {}, []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+# ---------------------------------------------------------------- 시나리오
+
+
+def masked_jpeg() -> bytes:
+    """가림 처리된 사진처럼 보이는 JPEG (얼굴 자리에 검은 사각형)."""
+    im = Image.new("RGB", (1200, 900), (180, 200, 220))
+    draw = ImageDraw.Draw(im)
+    for x in (200, 500, 800):
+        draw.rectangle((x, 300, x + 160, 480), fill=(0, 0, 0))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
+def ok(r: httpx.Response, code: int = 200) -> httpx.Response:
+    check(r.status_code == code, f"{r.request.method} {r.url.path} → {r.status_code}, expected {code}: {r.text[:200]}")
     for h in ("x-content-type-options", "cache-control", "x-frame-options"):
         check(h in r.headers, f"missing header {h}")
     return r
 
 
-def client(**kw) -> httpx.Client:
-    return httpx.Client(base_url=BASE, timeout=30, **kw)
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("base_url", nargs="?", default="http://localhost:8080")
+    parser.add_argument("--callback-host", default="host.docker.internal", help="api 컨테이너에서 이 호스트에 닿는 주소")
+    args = parser.parse_args()
+    logging.basicConfig(format="%(message)s", level=logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # 요청 URL 로그 생략
+    base = args.base_url.rstrip("/")
 
+    receiver = start_receiver("")
+    callback = f"http://{args.callback_host}:{receiver.server_address[1]}/photoguard/result"
+    partner_id, api_key, webhook_secret = cli.create_partner(SimpleNamespace(
+        name="스모크알림장", env="test", callback=callback, return_url=f"{base}/partner/return?class=c-55"))
+    receiver.secret = webhook_secret
+    other_id, other_key, _ = cli.create_partner(SimpleNamespace(
+        name="다른알림장", env="test", callback=callback, return_url=f"{base}/other/return"))
+    log.info("1. 제휴사 등록 OK (%s, %s)", partner_id, other_id)
 
-def main():
-    pw = secrets.token_urlsafe(16)
-    suffix = secrets.token_hex(3)
-    with Session(cli_engine()) as db, db.begin():
-        cls = SchoolClass(name=f"무지개반-{suffix}")
-        teacher = User(role="teacher", login_id=f"t-{suffix}", display_name="김선생", password_hash=hash_password(pw))
-        db.add_all([cls, teacher])
-        db.flush()
-        db.add(ClassTeacher(class_id=cls.id, teacher_id=teacher.id, can_lookup_provenance=True))
-        db.add(ConsentText(purpose="class_share", version=int(suffix, 16), body="반 친구 가족들에게 얼굴 보여주기", active=True))
-        class_id = str(cls.id)
+    with httpx.Client(base_url=base, timeout=60, headers={"Authorization": f"Bearer {api_key}"}) as host, \
+            httpx.Client(base_url=base, timeout=60, headers={"Origin": base}) as teacher, \
+            httpx.Client(base_url=base, timeout=60, headers={"Authorization": f"Bearer {other_key}"}) as other:
+        body = {"class_name": "무지개반", "modes": ["group", "individual"], "state": "opaque-123",
+                "children": [{"id": "k-1", "name": "하늘", "consent": "granted"},
+                             {"id": "k-2", "name": "하늘", "consent": "denied"},
+                             {"id": "k-3", "name": "서준", "consent": "unknown"}]}
+        created = ok(host.post("/api/v1/sessions", json=body, headers={"Idempotency-Key": "smoke-1"}), 201).json()
+        replay = ok(host.post("/api/v1/sessions", json=body, headers={"Idempotency-Key": "smoke-1"}), 201).json()
+        check(created == replay, "idempotent replay must return the same response")
+        sid, token = created["session_id"], created["session_token"]
+        check(token.startswith("st_") and created["url"].endswith(f"#/s/{token}"), "session url")
+        log.info("2. 세션 생성·멱등 재요청 OK")
 
-    with client(headers={"Origin": BASE}) as tc, client(headers={"Origin": BASE}) as gc, \
-            client(headers={"Origin": BASE}) as g2c:
-        scenario(Browser(tc).login(f"t-{suffix}", pw), Browser(gc), Browser(g2c), class_id, suffix, pw)
-    with client() as anon, client(headers={"Origin": "https://evil.example"}) as evil:
-        # 쿠키를 한 번도 받지 않은 새 클라이언트: 세션이 없으면 반드시 401 (R4 smoke 무쿠키 시험)
-        check(anon.get("/api/identity/me").status_code == 401, "no-cookie /me must be 401")
-        check(anon.get(f"/api/photo/classes/{uuid.uuid4()}/photos").status_code == 401, "no-cookie list must be 401")
-        check(evil.post("/api/identity/login", json={}).status_code == 403, "foreign Origin must be 403")
-    log.info("8. 외부 출처·비인증 요청 차단 OK")
+        teacher.headers["X-Session-Token"] = token
+        view = ok(teacher.get("/api/v1/session")).json()
+        check(view["state"] == "opened" and [c["id"] for c in view["children"]] == ["k-1", "k-2", "k-3"], "session view")
+        check(ok(host.get(f"/api/v1/sessions/{sid}")).json()["state"] == "opened", "status opened")
+        log.info("3. 브라우저 세션 조회 OK")
+
+        form = {"mode": "group", "exposed_child_ids": json.dumps(["k-1"]), "full_review_confirmed": "true",
+                "no_exposed_confirmed": "false"}
+        done = ok(teacher.post("/api/v1/session/complete", data=form,
+                               files={"file": ("masked.jpg", masked_jpeg(), "image/jpeg")})).json()
+        check(done["result"] == "delivered", f"complete result {done['result']} (callback reachable at {callback}?)")
+        check("photoguard_session=" + sid in done["return_url"] and "photoguard_result=delivered" in done["return_url"]
+              and "photoguard_state=opaque-123" in done["return_url"] and "class=c-55" in done["return_url"], "return url")
+        check(receiver.errors == [] and len(receiver.payloads) == 1, f"receiver verification: {receiver.errors}")
+        payload = receiver.payloads[0]
+        check(payload["exposed_child_ids"] == ["k-1"] and payload["mode"] == "group" and payload["partner_id"] == partner_id,
+              "payload contents")
+        status = ok(host.get(f"/api/v1/sessions/{sid}")).json()
+        check(status["state"] == "delivered" and status["exposed_count"] == 1 and status["delivery_attempts"] == 1
+              and status["error_code"] is None and status["completed_at"], f"ledger fields {status}")
+        log.info("4. 완료 → 콜백 수신·서명 검증 → delivered OK")
+
+        check(httpx.post(f"{base}/api/v1/sessions", json=body, headers={"Authorization": "Bearer pk_test_x_y"}).status_code == 401,
+              "wrong key must be 401")
+        check(httpx.post(f"{base}/api/v1/sessions", json=body, headers={"Authorization": f"Bearer {token}"}).status_code == 401,
+              "session token as bearer must be 401")
+        check(httpx.get(f"{base}/api/v1/session", headers={"X-Session-Token": api_key, "Origin": base}).status_code == 401,
+              "api key as session token must be 401")
+        second = teacher.post("/api/v1/session/complete", data=form, files={"file": ("m.jpg", masked_jpeg(), "image/jpeg")})
+        check(second.status_code in (409, 410), f"second complete {second.status_code}")
+        check(other.get(f"/api/v1/sessions/{sid}").status_code == 404, "status from another partner must be 404")
+        check(teacher.post("/api/v1/session/cancel").status_code == 409, "cancel on finished session must be 409")
+        check(teacher.get("/api/v1/session").status_code == 410, "finished session view must be 410")
+        check(httpx.post(f"{base}/api/v1/session/cancel", headers={"X-Session-Token": token, "Origin": "https://evil.example"})
+              .status_code == 403, "foreign Origin must be 403")
+        log.info("5. 거부 경로(401·403·404·409·410) OK")
     log.info("SMOKE PASSED")
 
 
-def scenario(t: Browser, g: Browser, g2: Browser, class_id: str, suffix: str, pw: str) -> None:
-    child = ok(t.call("POST", f"/api/identity/classes/{class_id}/children", json={"alias": "하늘"}), 201).json()["child_id"]
-    code = ok(t.call("POST", f"/api/identity/classes/{class_id}/invites", json={"child_id": child}), 201).json()["code"]
-
-    ok(g.call("POST", "/api/identity/register", json={"invite_code": code, "login_id": f"g-{suffix}", "password": pw,
-                                                     "display_name": "하늘 엄마"}), 201)
-    link = ok(t.call("GET", f"/api/identity/classes/{class_id}/guardian-links")).json()[0]["link_id"]
-    ok(t.call("POST", f"/api/identity/guardian-links/{link}/decision", json={"decision": "verify"}))
-    g.login(f"g-{suffix}", pw)
-    text_id = ok(g.call("GET", "/api/consent/texts/current")).json()["text_id"]
-    ok(g.call("PUT", f"/api/consent/children/{child}", json={"granted": True, "text_id": text_id}))
-    log.info("1. 보호자 초대·확인·동의 OK")
-
-    form = {"exposed_child_ids": json.dumps([child]), "full_review_confirmed": "true", "no_exposed_confirmed": "false"}
-    up = ok(t.call("POST", f"/api/photo/classes/{class_id}/photos", data=form,
-                   files={"file": ("x.jpg", jpeg(), "image/jpeg")}), 201).json()
-    photo = up["photo_id"]
-    log.info("2. 교사 검수·게시 OK")
-
-    img = ok(g.call("GET", f"/api/distribution/photos/{photo}/image", params={"size": "full"}))
-    check(img.headers["content-type"] == "image/jpeg" and "no-store" in img.headers["cache-control"], "image headers")
-    log.info("3. 보호자 수령자별 사본 열람 OK (배포번호 삽입, no-store)")
-
-    ok(g.call("PUT", f"/api/consent/children/{child}", json={"granted": False, "text_id": text_id}))
-    check(g.call("GET", f"/api/distribution/photos/{photo}/image").status_code == 404, "withdrawn image must be 404")
-    album = ok(g.call("GET", f"/api/distribution/classes/{class_id}/album")).json()
-    check(album[0]["status"] == "blocked", "album must show blocked")
-    notes = ok(t.call("GET", "/api/notification/notifications")).json()
-    check(notes and notes[0]["kind"] == "consent_withdrawn", "teacher notification")
-    log.info("4. 동의 철회 → 기존 경로 차단·앨범 '내려간 사진'·교사 알림 OK")
-
-    rev = next(p for p in ok(t.call("GET", f"/api/photo/classes/{class_id}/photos")).json() if p["photo_id"] == photo)["revision"]
-    form = {"exposed_child_ids": "[]", "full_review_confirmed": "true", "no_exposed_confirmed": "true",
-            "expected_revision": str(rev)}
-    ok(t.call("POST", f"/api/photo/photos/{photo}/versions", data=form, files={"file": ("x.jpg", jpeg(), "image/jpeg")}), 201)
-    ok(g.call("GET", f"/api/distribution/photos/{photo}/image"))
-    log.info("5. 교사 재검수·새 버전 게시 → 재배포 OK")
-
-    lookup = t.call("POST", "/api/verdict/lookup", json={"class_id": class_id, "photo_id": photo,
-                                                         "token": format_token(bytes(8)), "reason": "시연 확인"})
-    check(ok(lookup).json()["result"] == "unknown", "unknown token lookup")
-    log.info("6. 출처 조회(불일치 → 추측 없이 '확인할 수 없어요') OK")
-
-    # 개별(individual) 사진: 동의가 철회된 아동이라도 그 가족에게만 가므로 게시된다. 다른 가족은 404
-    child2 = ok(t.call("POST", f"/api/identity/classes/{class_id}/children", json={"alias": "바다"}), 201).json()["child_id"]
-    code2 = ok(t.call("POST", f"/api/identity/classes/{class_id}/invites", json={"child_id": child2}), 201).json()["code"]
-    ok(g2.call("POST", "/api/identity/register", json={"invite_code": code2, "login_id": f"g2-{suffix}", "password": pw,
-                                                      "display_name": "바다 아빠"}), 201)
-    link2 = next(x for x in ok(t.call("GET", f"/api/identity/classes/{class_id}/guardian-links")).json()
-                 if x["child_id"] == child2)["link_id"]
-    ok(t.call("POST", f"/api/identity/guardian-links/{link2}/decision", json={"decision": "verify"}))
-    g2.login(f"g2-{suffix}", pw)
-    form = {"exposed_child_ids": json.dumps([child]), "full_review_confirmed": "true", "no_exposed_confirmed": "false",
-            "scope": "individual"}
-    solo = ok(t.call("POST", f"/api/photo/classes/{class_id}/photos", data=form,
-                     files={"file": ("x.jpg", jpeg(), "image/jpeg")}), 201).json()["photo_id"]
-    ok(g.call("GET", f"/api/distribution/photos/{solo}/image"))
-    check(g2.call("GET", f"/api/distribution/photos/{solo}/image").status_code == 404, "other family must get 404")
-    check(all(a["photo_id"] != solo for a in ok(g2.call("GET", f"/api/distribution/classes/{class_id}/album")).json()),
-          "other family must not see individual photo in album")
-    log.info("7. 개별 사진: 대상 가족만 열람, 다른 가족 404 OK")
-
-
 if __name__ == "__main__":
-    logging.basicConfig(format="%(message)s", level=logging.INFO)
     main()

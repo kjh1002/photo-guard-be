@@ -1,0 +1,307 @@
+"""가림 처리 게이트웨이 API (외부API설계 §4·§5).
+
+- 서버 간: `POST /sessions`(세션 발급), `GET /sessions/{id}`(상태 조회) — Bearer API 키.
+- 브라우저: `GET /session`, `POST /session/complete`, `POST /session/cancel` — `X-Session-Token` 헤더, Origin 검사.
+사진은 완료 요청의 메모리 안에서만 다룬다: 수신 → 정규화 → 콜백 전송 → 폐기. 영속 저장소에 넣지 않는다.
+"""
+
+import hashlib
+import json
+import logging
+import re
+import secrets
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Path, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, Json, ValidationError, model_validator
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+from app.core import jobs, sessions, webhook
+from app.core.app_factory import create_app
+from app.core.auth import PartnerDep, SessionDep
+from app.core.config import get_settings
+from app.core.db import transaction
+from app.core.errors import (
+    Conflict,
+    ConsentRequired,
+    IdempotencyConflict,
+    InvalidExposure,
+    ModeNotAllowed,
+    NotFound,
+    RateLimited,
+    SessionClosed,
+    SessionGone,
+    SessionProcessing,
+)
+from app.core.security import check_origin, keyed_hash, rate_limit, redis_call, redis_client
+from app.core.upload import UploadSlot, receive_upload
+from app.models import RULES_VERSION, TERMINAL_STATES, Partner, Session
+from photoguard.image import NormalizedImage
+
+log = logging.getLogger("photoguard")
+partner_router = APIRouter()
+browser_router = APIRouter(dependencies=[Depends(check_origin)])
+
+MAX_ACTIVE_SESSIONS = 200
+Mode = Literal["group", "individual"]
+_IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+
+
+# ---------------------------------------------------------------- 입력 모델
+
+
+def _printable(value: str) -> str:
+    if not value.isprintable():
+        raise ValueError("control characters")
+    return value
+
+
+class ChildIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=32)
+    consent: Literal["granted", "denied", "unknown"]
+
+    @model_validator(mode="after")
+    def _text(self):
+        _printable(self.id)
+        _printable(self.name)
+        return self
+
+
+class SessionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    class_name: str = Field(min_length=1, max_length=64)
+    modes: list[Mode] = Field(min_length=1, max_length=2)
+    state: str | None = Field(default=None, max_length=128)
+    children: list[ChildIn] = Field(min_length=1, max_length=60)
+
+    @model_validator(mode="after")
+    def _unique(self):
+        _printable(self.class_name)
+        if self.state is not None:
+            _printable(self.state)
+        if len(set(self.modes)) != len(self.modes):
+            raise ValueError("duplicate mode")
+        if len({c.id for c in self.children}) != len(self.children):
+            raise ValueError("duplicate child id")
+        return self
+
+
+class CompleteIn(BaseModel):
+    """완료 메타 필드. 노출 아동 목록은 JSON 배열 문자열 한 필드로 받는다."""
+
+    model_config = ConfigDict(extra="forbid")
+    mode: Mode
+    exposed_child_ids: Json[Annotated[list[Annotated[str, Field(min_length=1, max_length=64)]], Field(max_length=60)]]
+    full_review_confirmed: bool
+    no_exposed_confirmed: bool = False
+
+    @model_validator(mode="after")
+    def _confirmations(self):
+        if not self.full_review_confirmed:
+            raise ValueError("full review required")
+        # 빈 목록은 '노출 아동 없음' 확인이 있어야 하고, 목록이 있으면 그 확인과 모순된다
+        if self.no_exposed_confirmed == bool(self.exposed_child_ids):
+            raise ValueError("no_exposed_confirmed mismatch")
+        return self
+
+
+def check_rules(children: list[dict], modes: list[str], meta: CompleteIn) -> list[str]:
+    """노출 규칙 서버 강제 (외부API설계 §5). 통과하면 노출 아동 id 목록을 돌려준다."""
+    if meta.mode not in modes:
+        raise ModeNotAllowed()
+    ids = meta.exposed_child_ids
+    consent = {c["id"]: c["consent"] for c in children}
+    if len(set(ids)) != len(ids) or any(i not in consent for i in ids):
+        raise InvalidExposure()
+    if meta.mode == "individual" and len(ids) != 1:
+        raise InvalidExposure()
+    if meta.mode == "group" and any(consent[i] != "granted" for i in ids):
+        raise ConsentRequired()
+    return ids
+
+
+# ---------------------------------------------------------------- 서버 간
+
+
+def _load_partner(partner_id: str) -> Partner:
+    with transaction() as db:
+        return db.get(Partner, partner_id)
+
+
+def _status_view(s: Session) -> dict:
+    return {
+        "session_id": s.id, "state": s.state, "mode": s.mode, "exposed_count": s.exposed_count,
+        "delivery_attempts": s.delivery_attempts, "error_code": s.error_code,
+        "created_at": s.created_at.isoformat(), "completed_at": s.completed_at.isoformat() if s.completed_at else None,
+    }
+
+
+@partner_router.post("/sessions", status_code=201)
+def create_session(body: SessionIn, request: Request, partner: PartnerDep):
+    settings = get_settings()
+    rate_limit("sessions", partner.id, 60, 60)
+    idem_key = request.headers.get("idempotency-key")
+    if idem_key is not None and _IDEMPOTENCY_KEY.fullmatch(idem_key) is None:
+        raise RequestValidationError([{"loc": ("header", "idempotency_key")}])
+    request_hash = keyed_hash("idempotency", body.model_dump_json(), settings.session_pepper.get_secret_value())
+    token = "st_" + secrets.token_urlsafe(32)
+    session_id = "s_" + secrets.token_hex(8)
+    expires_at = datetime.now(UTC) + timedelta(seconds=settings.session_ttl_seconds)
+    try:
+        with transaction() as db:
+            active = db.execute(
+                select(func.count()).select_from(Session).where(
+                    Session.partner_id == partner.id, Session.state.in_(("created", "opened", "processing")),
+                    Session.expires_at > func.now(),
+                )
+            ).scalar_one()
+            if active >= MAX_ACTIVE_SESSIONS:
+                raise RateLimited()
+            db.add(Session(
+                id=session_id, token_hash=keyed_hash("session", token, settings.session_pepper.get_secret_value()),
+                partner_id=partner.id, idempotency_key=idem_key, request_hash=request_hash, state="created",
+                modes=",".join(body.modes), state_param=body.state, expires_at=expires_at,
+            ))
+    except IntegrityError:
+        return _idempotent_replay(partner.id, idem_key, request_hash)
+    snapshot = {"class_name": body.class_name, "children": [c.model_dump() for c in body.children]}
+    sessions.put_snapshot(session_id, snapshot, settings.session_ttl_seconds)
+    response = {"session_id": session_id, "session_token": token, "url": f"{settings.allowed_origins[0]}/#/s/{token}",
+                "expires_at": expires_at.isoformat()}
+    if idem_key is not None:  # 같은 멱등키 재요청에 같은 응답을 주기 위해 세션 수명 동안만 보관
+        redis_call(redis_client().set, _idem_key(partner.id, idem_key), json.dumps(response), ex=settings.session_ttl_seconds)
+    return response
+
+
+def _idem_key(partner_id: str, idem_key: str) -> str:
+    return f"idem:{partner_id}:{hashlib.sha256(idem_key.encode()).hexdigest()}"
+
+
+def _idempotent_replay(partner_id: str, idem_key: str | None, request_hash: bytes) -> JSONResponse:
+    """같은 멱등키: 본문이 같고 원래 응답이 남아 있으면 그대로, 아니면 409 (만료 뒤 조용히 새 세션을 만들지 않는다)."""
+    with transaction() as db:
+        stored = db.execute(
+            select(Session.request_hash).where(Session.partner_id == partner_id, Session.idempotency_key == idem_key)
+        ).scalar_one_or_none()
+    cached = redis_call(redis_client().get, _idem_key(partner_id, idem_key)) if stored == request_hash else None
+    if cached is None:
+        raise IdempotencyConflict()
+    return JSONResponse(json.loads(cached), status_code=201)
+
+
+@partner_router.get("/sessions/{session_id}")
+def session_status(session_id: Annotated[str, Path(pattern=r"^s_[0-9a-f]{16}$")], partner: PartnerDep) -> dict:
+    with transaction() as db:
+        s = db.execute(select(Session).where(Session.id == session_id, Session.partner_id == partner.id)).scalar_one_or_none()
+    if s is None:
+        raise NotFound()  # 타 제휴사의 세션도 같은 404 (객체 인가)
+    sessions.expire_if_due(s)
+    return _status_view(s)
+
+
+# ---------------------------------------------------------------- 브라우저
+
+
+def _closed(partner: Partner, s: Session) -> SessionClosed:
+    """종료된 세션(또는 정지된 제휴사) 응답: 복귀 주소를 함께 준다."""
+    result = s.state if s.state in TERMINAL_STATES else "failed"
+    return SessionClosed(sessions.return_url(partner, s, result))
+
+
+@browser_router.get("/session")
+def get_session(s: SessionDep) -> dict:
+    partner = _load_partner(s.partner_id)
+    if s.state == "processing":
+        raise SessionProcessing()
+    if s.state in TERMINAL_STATES or partner.status != "active":
+        raise _closed(partner, s)
+    if s.state == "created" and not sessions.move(s.id, ("created",), "opened", opened_at=func.now()):
+        raise Conflict()  # 그 사이 취소·만료됨
+    snapshot = sessions.get_snapshot(s.id)
+    if snapshot is None:
+        raise SessionGone()
+    return {
+        "session_id": s.id, "partner_name": partner.name, "class_name": snapshot["class_name"],
+        "children": snapshot["children"], "modes": s.modes.split(","), "expires_at": s.expires_at.isoformat(),
+        "state": "opened",
+    }
+
+
+@browser_router.post("/session/complete")
+async def complete(request: Request, s: SessionDep) -> dict:
+    partner = await run_in_threadpool(_load_partner, s.partner_id)
+    if s.state == "processing":
+        raise SessionProcessing()
+    if s.state in TERMINAL_STATES or partner.status != "active":
+        raise _closed(partner, s)
+    if s.state != "opened":
+        raise Conflict()  # 화면을 열지 않은 세션
+    attempt = secrets.token_hex(8)
+    if not await run_in_threadpool(sessions.move, s.id, ("opened",), "processing", attempt_id=attempt):
+        raise SessionProcessing()  # 동시 완료: 선점한 요청 하나만 진행
+    reopen = True
+    try:
+        async with UploadSlot(s.id):
+            snapshot = await run_in_threadpool(sessions.get_snapshot, s.id)
+            if snapshot is None:
+                raise SessionGone()
+            data, mime, fields = await receive_upload(request)
+            try:
+                meta = CompleteIn.model_validate(fields)
+            except ValidationError as exc:
+                raise RequestValidationError(exc.errors()) from None  # 처리기가 필드 위치만 응답
+            exposed = check_rules(snapshot["children"], s.modes.split(","), meta)
+            image = await run_in_threadpool(jobs.normalize_isolated, data, mime)
+            del data
+            reopen = False  # 이 뒤는 전송 결과를 원장에 기록한다. 전송 전 확정 실패만 opened로 복귀한다
+            result = await run_in_threadpool(_deliver_and_record, partner, s, attempt, meta, exposed, image)
+    finally:
+        if reopen:
+            await run_in_threadpool(sessions.move, s.id, ("processing",), "opened", attempt)
+    return {"session_id": s.id, "result": result, "return_url": sessions.return_url(partner, s, result)}
+
+
+def _deliver_and_record(partner: Partner, s: Session, attempt: str, meta: CompleteIn, exposed: list[str],
+                        image: NormalizedImage) -> str:
+    payload = {
+        "version": 1, "delivery_id": s.id, "session_id": s.id, "partner_id": partner.id, "state": s.state_param,
+        "mode": meta.mode, "exposed_child_ids": exposed, "full_review_confirmed": True,
+        "no_exposed_confirmed": meta.no_exposed_confirmed, "rules_version": RULES_VERSION,
+        "image": {"width": image.width, "height": image.height, "sha256": hashlib.sha256(image.jpeg).hexdigest(),
+                  "bytes": len(image.jpeg)},
+        "completed_at": datetime.now(UTC).isoformat(),
+    }
+    outcome = webhook.deliver(partner, s.id, payload, image.jpeg)
+    try:
+        recorded = sessions.move(
+            s.id, ("processing",), outcome.result, attempt, mode=meta.mode, exposed_count=len(exposed),
+            full_review_confirmed=True, no_exposed_confirmed=meta.no_exposed_confirmed, rules_version=RULES_VERSION,
+            delivery_attempts=outcome.attempts, error_code=outcome.error_code, completed_at=func.now(),
+        )
+    except SQLAlchemyError:
+        recorded = False
+    sessions.drop_snapshot(s.id)
+    if not recorded:  # 전송 뒤 원장 갱신 실패: 결과를 확정할 수 없다 (외부API설계 §3)
+        log.error("ledger update failed session=%s result=%s", s.id, outcome.result)
+        return "delivery_unknown"
+    log.info("session finished session=%s result=%s attempts=%d", s.id, outcome.result, outcome.attempts)
+    return outcome.result
+
+
+@browser_router.post("/session/cancel")
+def cancel(s: SessionDep) -> dict:
+    partner = _load_partner(s.partner_id)
+    if not sessions.move(s.id, ("created", "opened"), "cancelled", completed_at=func.now()):
+        raise SessionProcessing() if s.state == "processing" else Conflict()
+    sessions.drop_snapshot(s.id)
+    return {"return_url": sessions.return_url(partner, s, "cancelled")}
+
+
+app = create_app("api", [partner_router, browser_router])

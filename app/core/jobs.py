@@ -28,7 +28,7 @@ MAX_JOBS = 2
 _RESULT_MAX = 16 * 1024 * 1024
 _HEADER = struct.Struct(">IIB")  # width, height, input_metadata_found
 _OK, _REJECTED = b"\x01", b"\x00"
-# 자식에 남길 환경변수 (비밀 없음). 그 밖은 STORAGE_KEY·*_PEPPER·DATABASE_URL*·REDIS_URL·PG_* 등 모두 삭제
+# 자식에 남길 환경변수 (비밀 없음). 그 밖은 SECRETS_KEY·*_PEPPER·DATABASE_URL·REDIS_URL·PG_* 등 모두 삭제
 _CHILD_ENV_KEEP = frozenset({"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ"})
 
 _ctx = multiprocessing.get_context("spawn")  # 부모의 메모리·소켓·DB 연결을 물려받지 않는다
@@ -36,7 +36,7 @@ _slots = threading.BoundedSemaphore(MAX_JOBS)
 
 
 def _scrub_environ() -> None:
-    """자식의 환경변수에서 비밀(저장 키·페퍼·DB/Redis 접속정보 등)을 지운다. 허용 목록 외 전부 삭제.
+    """자식의 환경변수에서 비밀(비밀 암호화 키·페퍼·DB/Redis 접속정보 등)을 지운다. 허용 목록 외 전부 삭제.
 
     multiprocessing spawn은 부모 환경을 그대로 물려주며(자식별 env 지정 API 없음) 부모 os.environ 변경은
     프로세스 전역이라 스레드 경합이 생긴다. 그래서 자식에서 디코딩 전에 지운다. 이는 디코더 침해 후
