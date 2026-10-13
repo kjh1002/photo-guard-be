@@ -151,8 +151,10 @@ def _status_view(s: Session) -> dict:
 
 @partner_router.post("/sessions", status_code=201)
 def create_session(body: SessionIn, request: Request, partner: PartnerDep):
-    """세션 발급. 제휴사별 advisory lock 안에서 멱등 재조회 → 활성 상한 확인 → 원장 INSERT → Redis 스냅샷 → 커밋
-    순서로 원자적이다 (R7 F5). 멱등 응답은 원장 행에 암호화해 두므로 Redis 유실·재시작 뒤에도 같은 응답을 준다 (F12)."""
+    """세션 발급. 제휴사별 advisory lock 안에서는 DB 작업만(멱등 재조회 → 활성 상한 확인 → 원장 INSERT → 커밋) 한다 (R7 F5).
+    Redis 스냅샷은 잠금 밖에서 쓴다 (R8: Redis 지연이 DB 잠금·연결 점유로 번지지 않게). 스냅샷 쓰기에 실패하면 행을
+    `failed`(SNAPSHOT_UNAVAILABLE)로 종결하고 503 — 그 뒤 같은 멱등키 재요청도 201이 아니라 409를 받는다.
+    멱등 응답은 원장 행에 암호화해 두므로 Redis 유실·재시작 뒤에도 같은 응답을 준다 (F12)."""
     settings = get_settings()
     rate_limit("sessions", partner.id, 60, 60)
     idem_key = request.headers.get("idempotency-key")
@@ -164,10 +166,10 @@ def create_session(body: SessionIn, request: Request, partner: PartnerDep):
     expires_at = datetime.now(UTC) + timedelta(seconds=settings.session_ttl_seconds)
     response = {"session_id": session_id, "session_token": token, "url": f"{settings.allowed_origins[0]}/#/s/{token}",
                 "expires_at": expires_at.isoformat()}
-    snapshot = {"class_name": body.class_name, "children": [c.model_dump() for c in body.children]}
     try:
         with transaction() as db:
-            # 제휴사별 생성 직렬화: 같은 멱등키 동시 요청·활성 상한 경계의 동시 INSERT를 막는다 (트랜잭션 종료 시 해제)
+            # 제휴사별 생성 직렬화: 같은 멱등키 동시 요청·활성 상한 경계의 동시 INSERT를 막는다 (트랜잭션 종료 시 해제).
+            # 잠금 안에서는 네트워크(Redis) 호출을 하지 않는다
             db.execute(select(func.pg_advisory_xact_lock(func.hashtext(partner.id))))
             if idem_key is not None:
                 replay = _idempotent_replay(db, partner.id, idem_key, request_hash)
@@ -187,23 +189,29 @@ def create_session(body: SessionIn, request: Request, partner: PartnerDep):
                 idem_response_enc=seal_secret(json.dumps(response), _IDEM_AAD) if idem_key is not None else None,
                 modes=",".join(body.modes), state_param=body.state, expires_at=expires_at,
             ))
-            db.flush()
-            # 스냅샷을 커밋 전에 쓴다: 커밋된 행에는 항상 스냅샷이 있다 (Redis 실패 → 롤백·503, 커밋 실패 → TTL로 소멸)
-            sessions.put_snapshot(session_id, snapshot, settings.session_ttl_seconds)
     except IntegrityError:  # 잠금으로 막히지만 방어적으로: 같은 키의 행이 이미 있다
         raise IdempotencyConflict() from None
+    snapshot = {"class_name": body.class_name, "children": [c.model_dump() for c in body.children]}
+    try:
+        sessions.put_snapshot(session_id, snapshot, settings.session_ttl_seconds)
+    except Busy:  # 스냅샷 없는 세션은 쓸 수 없다 → 종결. 토큰은 응답하지 않으므로 반쯤 쓸 수 있는 세션이 남지 않는다
+        log.error("snapshot write failed session=%s", session_id)
+        sessions.move(session_id, ("created",), "failed", error_code="SNAPSHOT_UNAVAILABLE", completed_at=func.now())
+        raise
     return response
 
 
 def _idempotent_replay(db, partner_id: str, idem_key: str, request_hash: bytes) -> JSONResponse | None:
-    """같은 멱등키의 기존 행: 본문이 같으면 원래 응답을 그대로, 다르면 409. 행이 없으면 None (새로 만든다)."""
+    """같은 멱등키의 기존 행: 본문이 같고 아직 살아 있으면(미만료·비종결) 원래 응답을 그대로, 아니면 409.
+    행이 없으면 None (새로 만든다). 만료·종결된 세션을 201로 되돌려 주지 않는다 (R8)."""
     row = db.execute(
-        select(Session.request_hash, Session.idem_response_enc)
+        select(Session.request_hash, Session.idem_response_enc, Session.state,
+               (Session.expires_at > func.clock_timestamp()).label("live"))
         .where(Session.partner_id == partner_id, Session.idempotency_key == idem_key)
     ).one_or_none()
     if row is None:
         return None
-    if row.request_hash != request_hash or row.idem_response_enc is None:
+    if row.request_hash != request_hash or row.idem_response_enc is None or row.state in TERMINAL_STATES or not row.live:
         raise IdempotencyConflict()
     return JSONResponse(json.loads(open_secret(row.idem_response_enc, _IDEM_AAD)), status_code=201)
 

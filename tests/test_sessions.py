@@ -3,10 +3,12 @@
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy import text
 
+from app import cli
 from app.core import sessions
 from app.core.security import redis_client
 from app.services import api
@@ -86,12 +88,48 @@ def test_idempotency_key_same_and_different_body(partner):
     assert r.status_code == 201 and r.json() == first.json()
     force(first.json()["session_id"], state="cancelled")
     r = create_session(partner["key"], **{"Idempotency-Key": "order-1"})
-    assert r.status_code == 201 and r.json() == first.json()  # 종료 뒤에도 같은 키로 새 세션을 조용히 만들지 않는다
+    assert r.status_code == 409 and r.json()["code"] == "IDEMPOTENCY_CONFLICT"  # 종결 뒤: 재응답도 새 세션도 아니다 (R8)
+    assert _session_count() == 2  # 같은 키로 새 세션을 조용히 만들지 않는다 (다른 제휴사 1건 포함)
     with admin_engine.begin() as conn:
         conn.execute(text("UPDATE sessions SET idem_response_enc = NULL"))  # 응답이 없는 행(구버전·손상)은 409
     assert create_session(partner["key"], **{"Idempotency-Key": "order-1"}).status_code == 409
     assert create_session(partner["key"], **{"Idempotency-Key": "x" * 65}).status_code == 422
     assert create_session(partner["key"], **{"Idempotency-Key": "bad key"}).status_code == 422
+
+
+def test_idempotent_replay_stops_at_expiry(partner):
+    """R8: 만료된 세션은 201 재응답이 아니라 409 — 과거 expires_at로 재현."""
+    first = create_session(partner["key"], **{"Idempotency-Key": "order-2"})
+    assert first.status_code == 201
+    _sql(EXPIRE_NOW, first.json()["session_id"])
+    r = create_session(partner["key"], **{"Idempotency-Key": "order-2"})
+    assert r.status_code == 409 and r.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert first.json()["session_token"] not in r.text and _session_count() == 1
+
+
+def test_redis_outage_during_creation_is_503_and_leaves_no_usable_session(partner, monkeypatch):
+    """R8 F5: 스냅샷은 advisory lock 밖에서 쓴다. Redis 장애면 503이고 행은 failed(SNAPSHOT_UNAVAILABLE)로 종결 —
+    브라우저는 열 수 없고 같은 멱등키 재요청도 201이 아니라 409."""
+    from app.core.errors import Busy
+
+    def redis_down(*args, **kwargs):
+        raise Busy()
+
+    monkeypatch.setattr(api.sessions, "put_snapshot", redis_down)
+    r = create_session(partner["key"], **{"Idempotency-Key": "order-3"})
+    assert r.status_code == 503 and r.json()["code"] == "BUSY" and "session_token" not in r.text
+    row = session_row(_only_session_id())
+    assert (row["state"], row["error_code"]) == ("failed", "SNAPSHOT_UNAVAILABLE") and row["completed_at"] is not None
+    assert not redis_client().keys("sess:*")
+    monkeypatch.undo()
+    r = create_session(partner["key"], **{"Idempotency-Key": "order-3"})
+    assert r.status_code == 409 and r.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert create_session(partner["key"]).status_code == 201  # Redis 복구 뒤 새 세션은 정상
+
+
+def _only_session_id() -> str:
+    with admin_engine.begin() as conn:
+        return conn.execute(text("SELECT id FROM sessions")).scalar_one()
 
 
 def test_active_session_cap(partner, monkeypatch):
@@ -225,6 +263,25 @@ def test_stale_processing_converges_to_delivery_unknown(partner):
     r = browser(token).get("/api/v1/session")  # 다시 열지 않는다
     assert r.status_code == 410 and parse_qs(urlsplit(r.json()["return_url"]).query)["photoguard_result"] == ["delivery_unknown"]
     assert complete(token, ["k-1"]).status_code == 410
+
+
+def test_stale_processing_with_null_deadline_converges_after_expiry(partner):
+    """R8 F3: 기한 도입 전 행(processing_deadline NULL)도 영구 processing이 아니다 — 만료 + 90초 뒤 수렴. migrate는 백필한다."""
+    created = open_session(partner["key"])
+    sid, token = created["session_id"], created["session_token"]
+    force(sid, state="processing", attempt_id="old", processing_deadline=None)
+    assert bearer(partner["key"]).get(f"/api/v1/sessions/{sid}").json()["state"] == "processing"  # 만료 전엔 그대로
+    _sql("UPDATE sessions SET expires_at = clock_timestamp() - interval '89 seconds' WHERE id = :id", sid)
+    assert bearer(partner["key"]).get(f"/api/v1/sessions/{sid}").json()["state"] == "processing"  # 유예 90초 안
+    _sql("UPDATE sessions SET expires_at = clock_timestamp() - interval '91 seconds' WHERE id = :id", sid)
+    status = bearer(partner["key"]).get(f"/api/v1/sessions/{sid}").json()
+    assert (status["state"], status["error_code"]) == ("delivery_unknown", "PROCESSING_INTERRUPTED")
+    assert browser(token).get("/api/v1/session").status_code == 410
+    other = open_session(partner["key"])["session_id"]
+    force(other, state="processing", attempt_id="old", processing_deadline=None)
+    cli.migrate(None)  # 백필: NULL 기한 → expires_at + 90초
+    row = session_row(other)
+    assert row["processing_deadline"] == row["expires_at"] + timedelta(seconds=90) and row["state"] == "processing"
 
 
 def test_cancel_builds_fixed_return_url(partner):

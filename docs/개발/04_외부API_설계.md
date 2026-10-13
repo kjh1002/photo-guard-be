@@ -55,6 +55,8 @@ API 키 형식 `pk_<env>_<partner_id>_<32바이트 urlsafe>` → 조회는 partn
   - **타임아웃·연결 오류·3xx(미추종)·5xx·ACK 불일치·DB 갱신 실패** → `delivery_unknown`. 다시 열지 않는다. 전송 직전 재조회에서 제휴사가 정지면 보내지 않고 `failed`(PARTNER_SUSPENDED); 서명 비밀 복호화 실패는 전송 전 확정 실패로 `opened` 복귀(503). 교사에게 "전달 확인 불가, 알림장에서 확인" 안내.
 - 만료: **전송 전 전이**(열기·선점·복귀·취소)는 `expires_at > clock_timestamp()`(문장 실행 시각) 조건으로 거부하고 `expired`로 전환. **전송 후 기록**(delivered 등)은 만료와 무관하게 선점 소유자(attempt_id)만 확인한다(실제 결과 보존). 재조회·실패가 만료를 연장하지 않음.
 - Redis `sess:<id>`: 아동 스냅샷 `{children, class_name}` JSON, TTL = expires_at. 완료·취소·만료·실패 시 즉시 삭제. Redis 유실 시 세션은 진행 불가(410)이며 DB 상태는 그대로. Redis 영속화(RDB/AOF) 꺼진 설정 유지.
+  - 생성 시 스냅샷은 원장 커밋 **뒤, advisory lock 밖**에서 쓴다 (Redis 지연이 DB 잠금·연결 점유로 번지지 않게). 쓰기 실패 → 행을 `failed`(SNAPSHOT_UNAVAILABLE)로 종결하고 503(토큰 미응답). 같은 멱등키 재요청은 종결된 행이므로 409.
+  - `processing_deadline`이 NULL인 행(기한 도입 전 선점)은 `expires_at + 90초`를 기한으로 본다 (migrate가 백필).
 - 보존: 종료 상태 90일 후 `purge-sessions` (cron 문서화). 이름·아동 id·사진은 어떤 열에도 없음.
 
 ## 4. API — 서버 간 (Bearer)
@@ -68,7 +70,7 @@ API 키 형식 `pk_<env>_<partner_id>_<32바이트 urlsafe>` → 조회는 partn
               {"id": "k-2", "name": "하늘", "consent": "denied"},
               {"id": "k-3", "name": "서준", "consent": "unknown"}]}
 ```
-검증: children 1~60, id ≤64자 세션 내 유일, name 1~32자, consent ∈ {granted,denied,unknown}, modes ⊂ {group,individual}. 같은 Idempotency-Key + 같은 본문 → 같은 응답, 다른 본문 → 409.
+검증: children 1~60, id ≤64자 세션 내 유일, name 1~32자, consent ∈ {granted,denied,unknown}, modes ⊂ {group,individual}. 같은 Idempotency-Key + 같은 본문 → 같은 응답(세션이 **미만료·비종결**일 때만), 다른 본문·만료·종결(cancelled/failed 등) → 409 `IDEMPOTENCY_CONFLICT` (만료된 토큰을 201로 되돌려 주지 않는다).
 응답 `201 {"session_id": "s_…", "session_token": "st_…", "url": "https://our/#/s/st_…", "expires_at": "…"}`
 
 **`GET /api/v1/sessions/{session_id}`** → `{session_id, state, mode, exposed_count, delivery_attempts, error_code, created_at, completed_at}`. 인증된 partner의 세션만, 아니면 404. 종료 후 보존기간 동안 조회 가능(Redis 무관).

@@ -48,6 +48,34 @@ def test_purge_sessions_removes_only_retention_expired_rows(partner):
         assert conn.execute(text("SELECT count(*) FROM sessions")).scalar_one() == 1
 
 
+def test_drop_legacy_schemas_touches_only_listed_schemas(logs):
+    """R8 F10: 지정 스키마는 CASCADE로 지우고, 역할은 지정 스키마 밖 객체를 건드리지 않는다 — 밖에 권한·소유가 남은 역할은
+    건너뛰고(NOTICE), 지정 스키마 안만 소유했던 역할은 삭제된다."""
+    setup = """
+        DROP ROLE IF EXISTS svc_photo, svc_consent;
+        CREATE ROLE svc_photo; CREATE ROLE svc_consent;
+        CREATE SCHEMA photo; CREATE TABLE photo.t (id int); ALTER TABLE photo.t OWNER TO svc_photo;
+        CREATE SCHEMA consent; CREATE TABLE consent.t (id int); ALTER TABLE consent.t OWNER TO svc_consent;
+        CREATE TABLE public.keep (id int); GRANT SELECT ON public.keep TO svc_photo; GRANT USAGE ON SCHEMA public TO svc_photo;
+        CREATE SCHEMA other_app; CREATE TABLE other_app.t (id int); ALTER TABLE other_app.t OWNER TO svc_photo;
+    """
+    with admin_engine.begin() as conn:
+        conn.execute(text(setup))
+    try:
+        cli.drop_legacy_schemas(SimpleNamespace(yes=True))
+        with admin_engine.begin() as conn:
+            schemas = conn.execute(text("SELECT nspname FROM pg_namespace WHERE nspname IN ('photo', 'consent', 'other_app')")).scalars().all()
+            roles = conn.execute(text("SELECT rolname FROM pg_roles WHERE rolname IN ('svc_photo', 'svc_consent')")).scalars().all()
+            owner = conn.execute(text("SELECT tableowner FROM pg_tables WHERE schemaname = 'other_app' AND tablename = 't'")).scalar_one()
+            keep = conn.execute(text("SELECT count(*) FROM public.keep")).scalar_one()
+        assert schemas == ["other_app"] and roles == ["svc_photo"] and owner == "svc_photo" and keep == 0  # 밖은 그대로
+        assert any("dropping schemas=['consent', 'photo'] roles=['svc_consent', 'svc_photo']" in line for line in logs)
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text("DROP SCHEMA IF EXISTS other_app CASCADE; DROP TABLE IF EXISTS public.keep; "
+                              "DROP OWNED BY svc_photo; DROP ROLE IF EXISTS svc_photo, svc_consent"))
+
+
 def test_settings_errors_never_echo_input_values(monkeypatch):
     """R7 F8: 잘못된 SECRETS_KEY·누락 필드의 검증 오류에 입력값(비밀·환경 사전)이 실리지 않고, 기동은 필드 이름만 남기고 끝난다."""
     monkeypatch.delenv("DATABASE_URL")

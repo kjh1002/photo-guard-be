@@ -10,6 +10,7 @@
 
 import json
 import logging
+from datetime import timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from redis import RedisError
@@ -24,6 +25,8 @@ _RESERVED_QUERY = frozenset({"photoguard_session", "photoguard_result", "photogu
 # 전송 전 전이(열기·선점·복귀·취소)는 만료 뒤 거부한다. 전송 후 기록(delivered 등)은 선점 소유자만 확인한다
 _PRE_SEND_TARGETS = frozenset({"opened", "processing", "cancelled"})
 PROCESSING_INTERRUPTED = "PROCESSING_INTERRUPTED"
+# processing_deadline이 NULL인 행(기한 도입 전 선점된 구버전 행)의 기한: 만료 + 처리 기한(upload.SESSION_LOCK_SECONDS)과 같은 90초
+PROCESSING_GRACE = timedelta(seconds=90)
 
 
 def move(session_id: str, expected: tuple[str, ...], new: str, owner: str | None = None, *, when=None, **values) -> bool:
@@ -55,7 +58,9 @@ def expire_if_due(session: Session) -> None:
             drop_snapshot(session.id)
             session.state = "expired"
     elif session.state == "processing" and move(
-        session.id, ("processing",), "delivery_unknown", when=Session.processing_deadline <= func.clock_timestamp(),
+        session.id, ("processing",), "delivery_unknown",
+        # NULL 기한도 영구 processing으로 남기지 않는다 (R8 F3): 만료 + 90초를 기한으로 본다
+        when=func.coalesce(Session.processing_deadline, Session.expires_at + PROCESSING_GRACE) <= func.clock_timestamp(),
         error_code=PROCESSING_INTERRUPTED, completed_at=func.now(),
     ):
         log.warning("stale processing converged session=%s", session.id)

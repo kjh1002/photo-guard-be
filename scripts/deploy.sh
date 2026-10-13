@@ -5,6 +5,7 @@
 # - .env는 compose가 직접 읽는다. 이 셸에서 source 하지 않는다 (따옴표가 벗겨져 JSON 값이 깨진다).
 # - 비밀 보호(R7 F9): 처음부터 umask 077, .env 수정은 같은 디렉터리의 mktemp + mv(원자 교체), 빈 값(KEY=)은 없음으로 본다.
 #   DB에 제휴사가 이미 있으면 SECRETS_KEY·pepper를 자동 생성하지 않는다 (기존 암호문·해시를 복호화·검증할 수 없게 되므로 중단).
+#   .env 자체가 없는데 DB 볼륨이 있으면 어떤 비밀도 만들지 않고 중단한다 (백업에서 .env 복구).
 # - 순서: postgres·redis 기동 → 역할 보장 → migrate(스키마·권한 수렴) → api·nginx·caddy 기동. 준비 안 된 API가 노출되는 구간 없음.
 # - v0 참조 앱 스키마 제거는 migrate에 없다. 일회성 `python -m app.cli drop-legacy-schemas --yes`이며 운영 서버는 이미 적용됨.
 set -eu
@@ -23,6 +24,14 @@ setenv() {
 }
 
 if [ ! -f .env ]; then
+    # .env가 없는데 DB 볼륨이 남아 있으면(R8 F9): 그 DB의 POSTGRES_PASSWORD·pepper·SECRETS_KEY를 알 수 없고, 새로 만들면
+    # 기존 암호문·해시와 어긋난다. 비밀을 하나도 생성하지 않고 중단한다 (볼륨 이름은 compose 기본 규칙 <project>_pgdata).
+    project="${COMPOSE_PROJECT_NAME:-$(basename "$PWD" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}"
+    if docker volume inspect "${project}_pgdata" >/dev/null 2>&1; then
+        echo ".env is missing but the database volume ${project}_pgdata exists." >&2
+        echo "Refusing to generate new secrets: restore .env from backup (or remove the volume to start empty) and re-run." >&2
+        exit 1
+    fi
     ./scripts/gen-env.sh
     setenv ALLOWED_ORIGINS "[\"https://$SITE\"]"        # 로컬 개발용 origin 목록을 운영 주소로 교체
     setenv SITE_ADDRESS "$SITE"

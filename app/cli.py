@@ -103,6 +103,8 @@ def drop_legacy_schemas(args) -> None:
     """일회성 전환: v0 참조 앱의 스키마 6개·역할 6개를 제거한다 (migrate와 분리된 파괴 작업, R7 F10).
 
     대상 DB에 이미 제휴사가 등록돼 있으면 운영 중인 DB로 보고 중단한다. 지울 대상을 먼저 로그에 남긴다.
+    지정 스키마 밖의 객체는 건드리지 않는다 (DROP OWNED 없음, R8 F10): 스키마 CASCADE → public·DB 권한 회수 → DROP ROLE,
+    역할이 다른 객체를 아직 소유하면 NOTICE만 남기고 건너뛴다.
     """
     if not args.yes:
         sys.exit("destructive: re-run with --yes after taking a backup")

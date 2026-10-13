@@ -10,8 +10,9 @@ from sqlalchemy import text
 from starlette.routing import Mount, Route
 
 from app.core import auth
-from app.core.app_factory import auth_count, create_app, public
+from app.core.app_factory import auth_count, create_app
 from app.core.auth import require_partner, require_session
+from app.core.config import get_settings
 from app.services import api
 from tests.conftest import (
     RETURN_URL,
@@ -61,7 +62,7 @@ _fake_auth.__photoguard_auth__ = True  # 예전 표시 속성만 흉내 낸 가�
 
 
 def test_guard_rejects_unguarded_routes():
-    """R7 F11 음성 시험: Starlette Route·Mount, 표시만 붙인 가짜 의존성, health 밖의 @public은 모두 기동 거부."""
+    """R7 F11 음성 시험: Starlette Route·Mount, 표시만 붙인 가짜 의존성, 인증 없는 업무 라우트는 모두 기동 거부."""
 
     def ok():
         return {}
@@ -80,7 +81,7 @@ def test_guard_rejects_unguarded_routes():
         return {}
 
     public_business = APIRouter()
-    public_business.add_api_route("/open", public(open_endpoint))
+    public_business.add_api_route("/open", open_endpoint)
     nested = APIRouter()
     nested.add_api_route("/nested", ok, dependencies=[Depends(lambda s=Depends(require_session): s)])  # 간접 선언도 불인정
     for router in (with_route(Route("/plain", plain)), with_route(Mount("/m", app=plain)), marker_only,
@@ -94,6 +95,44 @@ def test_guard_rejects_unguarded_routes():
     app.app.router.routes.append(Route("/late", plain))
     with pytest.raises(RuntimeError):
         with TestClient(app):
+            pass
+
+
+def test_guard_exempts_only_registered_health_and_docs_route_objects(monkeypatch):
+    """R8 F11: 예외는 경로가 아니라 create_app이 등록한 라우트 객체다. 운영(app_debug=false)에서는 health뿐이라
+    문서 경로의 무인증 POST Route도 거부되고, 같은 경로의 health 흉내도 거부된다. 디버그 모드도 FastAPI가 실제 등록한
+    문서 라우트 객체만 예외다."""
+
+    async def plain(request):
+        return None
+
+    def spoof(route):
+        router = APIRouter()
+        router.routes.append(route)
+        return router
+
+    assert get_settings().app_debug is False
+    for route in (Route("/docs/oauth2-redirect", plain, methods=["POST"]), Route("/api/v1/docs", plain),
+                  Route("/api/v1/openapi.json", plain), Route("/api/v1/health", plain, methods=["GET"])):
+        with pytest.raises(RuntimeError):
+            create_app("x", [spoof(route)], auth=AUTH)
+    health_like = APIRouter()
+    health_like.add_api_route("/health", lambda: {"status": "ok"}, methods=["GET"])  # 인증 없는 APIRoute도 health가 아니다
+    with pytest.raises(RuntimeError):
+        create_app("x", [health_like], auth=AUTH)
+    assert [r.path for r in create_app("x", [], auth=AUTH).app.routes] == ["/api/v1/health"]  # 운영: 문서 라우트 없음
+    monkeypatch.setattr(get_settings(), "app_debug", True)
+    debug_app = create_app("x", [], auth=AUTH).app
+    assert {r.path for r in debug_app.routes} == {"/api/v1/openapi.json", "/api/v1/docs", "/docs/oauth2-redirect", "/api/v1/health"}
+    with TestClient(debug_app) as c:  # 기동 재검사 통과, 문서는 열린다
+        assert c.get("/api/v1/docs").status_code == 200
+    for route in (Route("/docs/oauth2-redirect", plain, methods=["POST"]), Route("/api/v1/docs", plain)):
+        with pytest.raises(RuntimeError):  # 같은 경로라도 FastAPI가 등록한 객체가 아니면 거부
+            create_app("x", [spoof(route)], auth=AUTH)
+    late = create_app("x", [], auth=AUTH)
+    late.app.router.routes.append(Route("/docs/oauth2-redirect", plain, methods=["POST"]))
+    with pytest.raises(RuntimeError):
+        with TestClient(late):
             pass
 
 

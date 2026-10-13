@@ -355,6 +355,41 @@ def test_https_callback_requires_trusted_certificate(tmp_path, monkeypatch):
         server.server_close()
 
 
+def test_tcp_accepted_but_tls_never_completes_ends_at_deadline(monkeypatch):
+    """R8 F1: TCP는 받지만 TLS 핸드셰이크를 끝내지 않는 서버 → 남은 예산으로 핸드셰이크 timeout, 기한 안에 delivery_unknown."""
+    import socket
+
+    monkeypatch.setattr(get_settings(), "callback_deadline_seconds", 2)
+    listener = socket.create_server(("127.0.0.1", 0))
+    accepted = []
+
+    def accept_and_hang():
+        try:
+            while True:
+                conn, _ = listener.accept()
+                accepted.append(conn)  # 읽지도 쓰지도 않는다 (ClientHello를 무시)
+        except OSError:
+            return
+
+    import threading
+
+    threading.Thread(target=accept_and_hang, daemon=True).start()
+    try:
+        partner = new_partner(callback=f"https://127.0.0.1:{listener.getsockname()[1]}/photoguard/result")
+        created = open_session(partner["key"])
+        started = time.monotonic()
+        r = complete(created["session_token"], ["k-1"])
+        elapsed = time.monotonic() - started
+        assert r.status_code == 200 and r.json()["result"] == "delivery_unknown" and elapsed < 4
+        row = session_row(created["session_id"])
+        assert (row["state"], row["error_code"], row["delivery_attempts"]) == ("delivery_unknown", "CALLBACK_UNREACHABLE", 1)
+        assert accepted and _slots_free()
+    finally:
+        listener.close()
+        for conn in accepted:
+            conn.close()
+
+
 def test_pinned_connection_keeps_hostname_for_tls():
     conn = webhook._PinnedConnection("partner.example", "93.184.216.34", 443, True, time.monotonic() + 1)
     assert conn.host == "partner.example" and conn._ip == "93.184.216.34" and conn._tls

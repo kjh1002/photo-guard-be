@@ -99,7 +99,9 @@ def resolve(host: str, port: int, env: str) -> str:
 
 
 def _resolve_within(host: str, port: int, env: str, deadline: float) -> str:
-    """getaddrinfo에는 timeout이 없어 별도 스레드에서 기다린다. 기한을 넘기면 그 스레드는 버리고 실패로 본다."""
+    """getaddrinfo에는 timeout이 없어 별도 스레드에서 기다린다. 기한을 넘기면 실패로 보고 늦게 온 결과는 읽지 않는다.
+    그 스레드는 중단할 수 없지만(시스템 resolver 호출) 데몬 스레드라 프로세스 종료를 막지 않고, resolver 자체의
+    timeout(resolv.conf, 보통 수십 초)에 끝나며 요청·세션 상태를 전혀 건드리지 않는다 (R8 F1)."""
     box: list = []
 
     def run() -> None:
@@ -188,8 +190,10 @@ class _PinnedConnection(http.client.HTTPConnection):
         if self._tls:
             context = ssl.create_default_context()  # 검증·호스트명 확인 켜짐
             context.sslsocket_class = _DeadlineSSLSocket
-            sock = context.wrap_socket(sock, server_hostname=self.host)  # 핸드셰이크도 남은 시간 안에
+            sock = context.wrap_socket(sock, server_hostname=self.host, do_handshake_on_connect=False)
             sock.deadline = self._deadline
+            sock._arm()  # 연결에 쓴 시간을 뺀 남은 예산으로 핸드셰이크 (R8 F1: TCP만 받고 TLS를 끝내지 않는 서버도 기한에 끊긴다)
+            sock.do_handshake()
         self.sock = sock
 
 
