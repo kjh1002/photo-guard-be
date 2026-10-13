@@ -21,6 +21,7 @@ app/core/upload.py      완료 업로드 수신 방어 (스풀 메모리, 30초 
 app/core/webhook.py     결과 전달: 서명, 접속 시점 SSRF 검사, 고정 IP + 원래 호스트명 TLS
 app/core/jobs.py        이미지 정규화 격리 프로세스 / photoguard/image.py 검증·정규화
 app/cli.py              migrate · create-partner · rotate/revoke-partner-key · rotate-webhook-secret · suspend-partner · purge-sessions
+docs/examples/receiver_example.py  제휴사 수신 예제 (연동가이드 §4와 동일, tests/test_guide_receiver.py가 실제 송신기와 왕복 시험)
 ```
 
 ## 실행
@@ -54,6 +55,8 @@ PG_CLI_URL=... .venv/bin/python scripts/smoke.py http://localhost:8080   # compo
 - GitHub Actions `.github/workflows/ci.yml`: push·PR마다 `scripts/check.sh`. `main` push면 서버(`/opt/photoguard/be`)로 rsync 후 `scripts/deploy.sh` 실행.
 - 서버 구성: `docker compose --profile prod` = Caddy(TLS 자동 발급, 프론트 정적 파일, `/api` 프록시) + nginx + api + PostgreSQL + Redis.
 - 서버 `.env`는 최초 배포 때 `gen-env.sh`로 생성되고 이후 보존된다. 레포 Secrets/Variables: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SITE`, `DEPLOY_KNOWN_HOSTS`.
+- `migrate`는 스키마 생성과 권한 수렴(`migrations/security.sql`)만 한다. v0 참조 앱 스키마·역할 제거는 일회성
+  `python -m app.cli drop-legacy-schemas --yes`(`migrations/2026-10-13_drop_reference_app.sql`, partners가 비어 있을 때만). 운영 서버는 적용 완료.
 - 세션 원장 보존 90일: `docker compose run --rm --no-deps -e PG_CLI_URL=... api python -m app.cli purge-sessions`를 cron으로 매일.
 - 단일 워커 기준 상한(업로드 슬롯 4·정규화 2·콜백 20초). 워커·복제 수를 늘리면 전체 상한도 그만큼 는다.
 - 로컬에서 운영 구성 확인: `SITE_ADDRESS=localhost FE_DIST=../photo-guard-fe/dist docker compose --profile prod up -d` → https://localhost (내부 CA).

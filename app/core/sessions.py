@@ -3,6 +3,9 @@
 - 상태의 유일한 기준은 `sessions` 행. 전이는 전부 조건부 `UPDATE … WHERE state=:expected [AND attempt_id=:a]`로
   1행이 갱신될 때만 진행한다 (TOCTOU 방지). 네트워크 호출 중에는 트랜잭션을 열어 두지 않는다.
 - Redis `sess:<id>`에는 동결된 스냅샷 `{class_name, children}`만 TTL과 함께 둔다. 종료 전이마다 즉시 지운다.
+- 전송 전 전이(열기·선점·복귀·취소)는 `expires_at > clock_timestamp()`(문장 실행 시각, 트랜잭션 시작 시각 아님)를
+  조건으로 건다. 선점은 `processing_deadline`을 기록하고, 기한이 지난 processing 행은 다음 요청이
+  `delivery_unknown`으로 수렴시킨다 (프로세스 종료·DB 장애 뒤에도 원장이 멈추지 않는다, R7 F3).
 """
 
 import json
@@ -18,13 +21,14 @@ from app.models import Partner, Session
 
 log = logging.getLogger("photoguard")
 _RESERVED_QUERY = frozenset({"photoguard_session", "photoguard_result", "photoguard_state"})
-# 교사 행위로 시작하는 전이(선점·취소)는 만료 뒤 거부한다. 전송 후 기록(delivered 등)은 선점 소유자만 확인하고,
-# 전송 전 실패의 opened 복귀는 조건 없이 돌려놓는다 (만료됐다면 다음 요청의 expire_if_due가 expired로 전환)
-_LIVE_TARGETS = frozenset({"processing", "cancelled"})
+# 전송 전 전이(열기·선점·복귀·취소)는 만료 뒤 거부한다. 전송 후 기록(delivered 등)은 선점 소유자만 확인한다
+_PRE_SEND_TARGETS = frozenset({"opened", "processing", "cancelled"})
+PROCESSING_INTERRUPTED = "PROCESSING_INTERRUPTED"
 
 
-def move(session_id: str, expected: tuple[str, ...], new: str, owner: str | None = None, **values) -> bool:
-    """조건부 상태 전이. 정확히 1행이 바뀌었을 때만 참. owner는 processing 선점 소유자(attempt_id) 조건."""
+def move(session_id: str, expected: tuple[str, ...], new: str, owner: str | None = None, *, when=None, **values) -> bool:
+    """조건부 상태 전이. 정확히 1행이 바뀌었을 때만 참. owner는 processing 선점 소유자(attempt_id) 조건,
+    when은 추가 SQL 조건."""
     stmt = (
         update(Session)
         .where(Session.id == session_id, Session.state.in_(expected))
@@ -33,19 +37,30 @@ def move(session_id: str, expected: tuple[str, ...], new: str, owner: str | None
     )
     if owner is not None:
         stmt = stmt.where(Session.attempt_id == owner)  # 늦게 돌아온 옛 작업은 상태를 덮지 못한다
-    if new in _LIVE_TARGETS:
-        stmt = stmt.where(Session.expires_at > func.now())
+    if new in _PRE_SEND_TARGETS:
+        stmt = stmt.where(Session.expires_at > func.clock_timestamp())
     elif new == "expired":
-        stmt = stmt.where(Session.expires_at <= func.now())
+        stmt = stmt.where(Session.expires_at <= func.clock_timestamp())
+    if when is not None:
+        stmt = stmt.where(when)
     with transaction() as db:
         return db.execute(stmt).rowcount == 1
 
 
 def expire_if_due(session: Session) -> None:
-    """교사 요청 시점의 지연 만료: created/opened 상태가 만료 시각을 지났으면 expired로 전환한다."""
-    if session.state in ("created", "opened") and move(session.id, ("created", "opened"), "expired"):
+    """요청 시점의 지연 수렴: created/opened가 만료 시각을 지났으면 expired로, processing이 처리 기한을 지났으면
+    (프로세스 종료·DB 장애로 결과 기록이 안 됨) delivery_unknown으로 전환한다. 전송 여부를 모르므로 다시 열지 않는다."""
+    if session.state in ("created", "opened"):
+        if move(session.id, ("created", "opened"), "expired"):
+            drop_snapshot(session.id)
+            session.state = "expired"
+    elif session.state == "processing" and move(
+        session.id, ("processing",), "delivery_unknown", when=Session.processing_deadline <= func.clock_timestamp(),
+        error_code=PROCESSING_INTERRUPTED, completed_at=func.now(),
+    ):
+        log.warning("stale processing converged session=%s", session.id)
         drop_snapshot(session.id)
-        session.state = "expired"
+        session.state, session.error_code = "delivery_unknown", PROCESSING_INTERRUPTED
 
 
 # ---------------------------------------------------------------- Redis 스냅샷

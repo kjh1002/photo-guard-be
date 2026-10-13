@@ -31,6 +31,7 @@ from tests.conftest import (
     bearer,
     browser,
     complete,
+    create_session,
     jpeg,
     new_partner,
     open_session,
@@ -39,6 +40,11 @@ from tests.conftest import (
     start_callback_server,
     verify_delivery,
 )
+
+
+def _slots_free() -> bool:
+    """콜백이 끝난 뒤 프로세스 슬롯·세션 잠금이 모두 반납됐는지."""
+    return upload._upload_slots._value == upload.MAX_UPLOADS and not redis_client().keys("upload-session:*")
 
 
 def _finish(partner, callback_server, mode, exposed=("k-1",), delay=0.0):
@@ -94,15 +100,19 @@ def test_rejected_4xx_is_failed(partner, callback_server):
     assert len(callback_server.received) == 1  # 4xx는 재시도하지 않는다
 
 
-@pytest.mark.parametrize("mode,expected_requests", [("timeout", 2), ("error", 1), ("mismatch", 1), ("big", 1)])
+# timeout(1.5초 뒤 응답 없이 끊김): 남은 기한 0.5초 < 최소 2초 → 두 번째 시도를 시작하지 않는다 (R7 F1)
+@pytest.mark.parametrize("mode,expected_requests", [("timeout", 1), ("error", 1), ("mismatch", 1), ("big", 1),
+                                                    ("bigheaders", 1), ("manyheaders", 1), ("drip", 1)])
 def test_uncertain_outcomes_are_delivery_unknown_and_never_reopen(partner, callback_server, monkeypatch, mode, expected_requests):
     monkeypatch.setattr(get_settings(), "callback_deadline_seconds", 2)
+    started = time.monotonic()
     created, body = _finish(partner, callback_server, mode, delay=1.5)
+    assert time.monotonic() - started < 4  # slow-drip·timeout도 절대 기한(2초) 안에 끝난다
     sid = created["session_id"]
     assert body["result"] == "delivery_unknown"
     row = session_row(sid)
     assert row["state"] == "delivery_unknown" and row["error_code"] in ("CALLBACK_UNREACHABLE", "CALLBACK_ERROR")
-    assert len(callback_server.received) == expected_requests
+    assert len(callback_server.received) == expected_requests and _slots_free()
     token = created["session_token"]
     assert browser(token).get("/api/v1/session").status_code == 410
     assert complete(token, ["k-1"]).status_code == 410
@@ -121,25 +131,143 @@ def test_retry_resends_identical_bytes_with_fresh_signature(partner, callback_se
 
 
 def test_redirect_is_not_followed(partner, callback_server):
+    """3xx: 따라가지 않고, 저장 여부를 모르므로 delivery_unknown (4xx만 명시적 거절)."""
     created, body = _finish(partner, callback_server, "redirect")
-    assert body["result"] == "failed" and session_row(created["session_id"])["error_code"] == "CALLBACK_REJECTED"
+    assert body["result"] == "delivery_unknown" and session_row(created["session_id"])["error_code"] == "CALLBACK_ERROR"
     assert [r["path"] for r in callback_server.received] == ["/photoguard/result"]
 
 
-def test_ledger_failure_after_ack_is_delivery_unknown(partner, callback_server, monkeypatch):
+def test_slow_drip_response_ends_at_deadline_and_releases_slot(partner, callback_server, monkeypatch):
+    """R7 F1: 소켓 timeout보다 짧은 간격으로 1바이트씩 흘리는 응답도 절대 기한에 끝나고 업로드 슬롯이 풀린다."""
+    monkeypatch.setattr(get_settings(), "callback_deadline_seconds", 2)
+    started = time.monotonic()
+    created, body = _finish(partner, callback_server, "drip")
+    elapsed = time.monotonic() - started
+    assert 1.5 < elapsed < 4 and body["result"] == "delivery_unknown"
+    row = session_row(created["session_id"])
+    assert (row["state"], row["error_code"], row["delivery_attempts"]) == ("delivery_unknown", "CALLBACK_UNREACHABLE", 1)
+    assert _slots_free()
+    assert complete(open_session(partner["key"])["session_token"], ["k-1"]).status_code == 200  # 슬롯이 남아 다음 완료 가능
+
+
+def test_oversized_headers_are_rejected_without_retry(partner, callback_server):
+    for mode in ("bigheaders", "manyheaders"):
+        callback_server.received.clear()
+        created, body = _finish(partner, callback_server, mode)
+        row = session_row(created["session_id"])
+        assert body["result"] == "delivery_unknown" and (row["error_code"], row["delivery_attempts"]) == ("CALLBACK_ERROR", 1)
+        assert len(callback_server.received) == 1
+
+
+def test_dns_resolution_is_bounded_by_deadline(partner, callback_server, monkeypatch):
+    monkeypatch.setattr(get_settings(), "callback_deadline_seconds", 1)
+
+    def hanging_resolve(host, port, env):
+        time.sleep(5)
+        return "127.0.0.1"
+
+    monkeypatch.setattr(webhook, "resolve", hanging_resolve)
+    started = time.monotonic()
+    created, body = _finish(partner, callback_server, "ack")
+    assert time.monotonic() - started < 3 and body["result"] == "delivery_unknown"
+    row = session_row(created["session_id"])
+    assert (row["error_code"], row["delivery_attempts"]) == ("CALLBACK_UNREACHABLE", 0) and callback_server.received == []
+
+
+def test_no_new_attempt_when_remaining_budget_is_short(partner, callback_server, monkeypatch):
+    """첫 시도가 연결 오류로 끝나도 남은 기한이 최소치(2초)보다 짧으면 재시도하지 않는다."""
+    monkeypatch.setattr(get_settings(), "callback_deadline_seconds", 3)
+    created, body = _finish(partner, callback_server, "timeout", delay=1.5)  # 1.5초 뒤 끊김 → 남은 1.5초 < 2초
+    assert body["result"] == "delivery_unknown" and session_row(created["session_id"])["delivery_attempts"] == 1
+    assert len(callback_server.received) == 1
+    monkeypatch.setattr(get_settings(), "callback_deadline_seconds", 4)
+    created, body = _finish(partner, callback_server, "timeout", delay=1.5)  # 남은 2.5초 ≥ 2초 → 재시도 1회
+    assert session_row(created["session_id"])["delivery_attempts"] == 2 and len(callback_server.received) == 3
+
+
+def test_ledger_failure_after_ack_converges_to_delivery_unknown(partner, callback_server, monkeypatch):
+    """R7 F3: ACK 뒤 DB 갱신이 계속 실패해도 다시 열리지 않고, 처리 기한 뒤 조회에서 delivery_unknown으로 수렴한다."""
     original = api.sessions.move
+    failures = []
 
     def failing_move(session_id, expected, new, owner=None, **values):
         if new == "delivered":
+            failures.append(new)
             raise OperationalError("UPDATE sessions", {}, Exception("db down"))
         return original(session_id, expected, new, owner, **values)
 
     monkeypatch.setattr(api.sessions, "move", failing_move)
     created, body = _finish(partner, callback_server, "ack")
-    assert body["result"] == "delivery_unknown" and len(callback_server.received) == 1
-    assert session_row(created["session_id"])["state"] == "processing"  # 기록 실패: 다시 열리지 않는다
-    assert browser(created["session_token"]).get("/api/v1/session").status_code == 409
-    assert not redis_client().exists(f"sess:{created['session_id']}")
+    sid, token = created["session_id"], created["session_token"]
+    assert body["result"] == "delivery_unknown" and len(callback_server.received) == 1 and len(failures) == 2  # 1회 더 시도
+    assert session_row(sid)["state"] == "processing" and session_row(sid)["processing_deadline"] is not None
+    assert browser(token).get("/api/v1/session").status_code == 409  # 기한 전: 다시 열리지 않는다
+    assert not redis_client().exists(f"sess:{sid}")
+    monkeypatch.undo()
+    with admin_engine.begin() as conn:
+        conn.execute(text("UPDATE sessions SET processing_deadline = clock_timestamp() - interval '1 second' WHERE id = :id"),
+                     {"id": sid})
+    status = bearer(partner["key"]).get(f"/api/v1/sessions/{sid}").json()
+    assert (status["state"], status["error_code"]) == ("delivery_unknown", "PROCESSING_INTERRUPTED")
+    assert browser(token).get("/api/v1/session").status_code == 410
+
+
+def _during_normalize(monkeypatch, hook):
+    """업로드·정규화 뒤, 전송 직전에 끼어드는 운영 조작 (정지·비밀 교체·비밀 손상)."""
+    original = api.jobs.normalize_isolated
+
+    def hooked(data, mime):
+        hook()
+        return original(data, mime)
+
+    monkeypatch.setattr(api.jobs, "normalize_isolated", hooked)
+
+
+def test_suspend_between_upload_and_send_blocks_delivery(partner, callback_server, monkeypatch):
+    """R7 F2: 완료 처리 중 정지하면 전송 직전 재확인에서 막혀 아무것도 보내지 않는다."""
+    from types import SimpleNamespace
+
+    from app import cli
+
+    _during_normalize(monkeypatch, lambda: cli.suspend_partner(SimpleNamespace(partner_id=partner["id"])))
+    created, body = _finish(partner, callback_server, "ack")
+    row = session_row(created["session_id"])
+    assert body["result"] == "failed" and (row["state"], row["error_code"], row["delivery_attempts"]) == ("failed", "PARTNER_SUSPENDED", 0)
+    assert callback_server.received == [] and _slots_free()
+
+
+def test_secret_rotated_between_upload_and_send_signs_with_new_secret(partner, callback_server, monkeypatch):
+    from types import SimpleNamespace
+
+    from app import cli
+
+    rotated = []
+    _during_normalize(monkeypatch, lambda: rotated.append(cli.rotate_webhook_secret(SimpleNamespace(partner_id=partner["id"]))))
+    _finish(partner, callback_server, "ack")
+    verify_delivery(callback_server.received[0], rotated[0])
+
+
+def test_undecryptable_secret_reverts_to_opened_without_sending(partner, callback_server, monkeypatch):
+    """R7 F3: 전송 전 확정 실패(비밀 복호화 불가)는 503으로 끝내고 opened로 되돌린다. 복구 뒤 같은 세션으로 완료 가능."""
+    with admin_engine.begin() as conn:
+        good = conn.execute(text("SELECT webhook_secret_enc FROM partners")).scalar_one()
+
+    def corrupt():
+        with admin_engine.begin() as conn:
+            conn.execute(text("UPDATE partners SET webhook_secret_enc = :blob"), {"blob": os.urandom(40)})
+
+    _during_normalize(monkeypatch, corrupt)
+    created = open_session(partner["key"])
+    r = complete(created["session_token"], ["k-1"])
+    assert r.status_code == 503 and r.json()["code"] == "BUSY"
+    row = session_row(created["session_id"])
+    assert (row["state"], row["error_code"]) == ("opened", "SECRET_UNAVAILABLE") and callback_server.received == []
+    monkeypatch.undo()
+    with admin_engine.begin() as conn:
+        conn.execute(text("UPDATE partners SET webhook_secret_enc = :blob"), {"blob": good})
+    r = complete(created["session_token"], ["k-1"])
+    assert r.status_code == 200 and r.json()["result"] == "delivered"
+    assert session_row(created["session_id"])["error_code"] is None
 
 
 def test_suspended_partner_is_not_called(partner, callback_server):
@@ -228,9 +356,17 @@ def test_https_callback_requires_trusted_certificate(tmp_path, monkeypatch):
 
 
 def test_pinned_connection_keeps_hostname_for_tls():
-    conn = webhook._PinnedHTTPSConnection("partner.example", "93.184.216.34", 443, 1.0)
-    assert conn.host == "partner.example" and conn._ip == "93.184.216.34"
-    assert conn._context.check_hostname and conn._context.verify_mode == ssl.CERT_REQUIRED
+    conn = webhook._PinnedConnection("partner.example", "93.184.216.34", 443, True, time.monotonic() + 1)
+    assert conn.host == "partner.example" and conn._ip == "93.184.216.34" and conn._tls
+    assert ssl.create_default_context().verify_mode == ssl.CERT_REQUIRED  # connect()가 쓰는 기본 컨텍스트: 검증·호스트명 확인 켜짐
+
+
+def test_deadline_socket_refuses_work_after_deadline():
+    sock = webhook._DeadlineSocket()
+    sock.deadline = time.monotonic() - 1
+    with pytest.raises(TimeoutError):
+        sock.recv_into(bytearray(1))
+    sock.close()
 
 
 # ---------------------------------------------------------------- 미저장
@@ -244,8 +380,9 @@ def test_nothing_persists_after_complete(partner, callback_server, monkeypatch, 
     big = io.BytesIO()
     noise.save(big, "PNG", compress_level=0)
     assert 8 * 1024 * 1024 < len(big.getvalue()) <= 10 * 1024 * 1024  # 기본 스풀 임계값(1MiB)보다 큼
-    created = open_session(partner["key"])
+    created = create_session(partner["key"], **{"Idempotency-Key": "order-7"}).json()  # 멱등 응답도 평문으로 남지 않아야 한다
     sid, token = created["session_id"], created["session_token"]
+    assert browser(token).get("/api/v1/session").status_code == 200
     r = complete(token, ["k-1"], data=big.getvalue(), mime="image/png")
     assert r.status_code == 200 and r.json()["result"] == "delivered"
     assert list(spool.iterdir()) == []

@@ -57,8 +57,12 @@ class Session(Base):
     partner_id: Mapped[str] = mapped_column(ForeignKey("partners.id"))
     idempotency_key: Mapped[str | None] = mapped_column(String(64))
     request_hash: Mapped[bytes | None] = mapped_column(LargeBinary(32))  # 멱등키 재사용 시 본문 동일성 확인
+    # 멱등키 재요청에 돌려줄 원래 생성 응답(토큰 포함) — SECRETS_KEY로 AES-GCM 암호화 (Redis·평문 없음)
+    idem_response_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     state: Mapped[str] = mapped_column(String(20), default="created")
     attempt_id: Mapped[str | None] = mapped_column(String(16))  # processing 선점 소유자
+    # 선점 시 기록. 지나도 processing이면 결과 기록이 안 된 것 → 다음 요청이 delivery_unknown으로 수렴
+    processing_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     modes: Mapped[str] = mapped_column(String(32))  # 허용 모드, 쉼표 구분
     state_param: Mapped[str | None] = mapped_column(String(128))  # 제휴사 복귀용 opaque 값
     # 완료 시 기록 (아동 id·이름 없음)

@@ -1,16 +1,19 @@
 import base64
 import binascii
+import re
 from functools import lru_cache
 
-from pydantic import SecretStr, field_validator
+from pydantic import SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings.exceptions import SettingsError
 
 
 class Settings(BaseSettings):
     """모든 비밀은 환경변수로만 주입한다. 기본값 없음 → 누락 시 기동 실패.
     (시큐어코딩가이드 보안기능-하드코드된 중요정보)"""
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # hide_input_in_errors: 검증 오류에 입력값(비밀·환경 사전)을 싣지 않는다 (시큐어코딩가이드 에러처리-오류메시지 정보노출)
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     database_url: SecretStr
     redis_url: SecretStr
@@ -49,6 +52,18 @@ class Settings(BaseSettings):
         return base64.b64decode(self.secrets_key.get_secret_value())
 
 
+def load_settings(**overrides) -> Settings:
+    """기동·CLI의 설정 로드. 검증 실패는 필드 이름만 담은 고정 메시지로 종료한다 (traceback·입력값 없음)."""
+    try:
+        return Settings(**overrides)
+    except ValidationError as exc:
+        fields = sorted({str(e["loc"][0]) for e in exc.errors() if e.get("loc")})
+        raise SystemExit("invalid settings: " + ", ".join(fields)) from None
+    except SettingsError as exc:  # 환경값 파싱 실패(예: 목록이 JSON이 아님). 필드 이름만 남긴다
+        match = re.search(r'field "([a-z_]+)"', str(exc))
+        raise SystemExit("invalid settings: " + (match.group(1) if match else "?")) from None
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return load_settings()

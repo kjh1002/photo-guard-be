@@ -1,7 +1,8 @@
 """API 앱 생성기 (외부API설계 §7 "기본 거부").
 
-- 인증은 라우트가 선언한 의존성(`require_partner` 또는 `require_session`)으로만 이뤄진다. 기동 시 모든 라우트가
-  둘 중 정확히 하나를 갖는지 확인하고, 아니면 기동을 거부한다 (`/health`만 `@public`).
+- 인증은 라우트가 선언한 의존성(`require_partner` 또는 `require_session`)으로만 이뤄진다. 앱 생성 시와 기동(lifespan) 시
+  최종 라우트 트리를 검사한다: 모든 라우트는 `APIRoute`여야 하고(Mount·Starlette Route 거부), 허용된 인증 callable
+  (객체 동일성, 표시 속성 아님)을 정확히 하나 가져야 한다. 예외는 `GET /health`에 붙은 `@public` 하나뿐.
 - 보안 헤더·실제 수신 바이트 제한(JSON 16KiB, 완료 경로만 11MiB)·경로 템플릿 요청 로그·고정 오류 응답을 여기서 일괄 적용한다.
 """
 
@@ -9,11 +10,15 @@ import logging
 import re
 import time
 import uuid
+from collections.abc import Callable
+from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Route
 
 from app.core.config import get_settings
 from app.core.errors import AppError, TooLarge
@@ -33,6 +38,7 @@ MAX_BODY_BYTES = 16 * 1024
 # 완료 경로의 multipart만: 파일 10MiB + multipart 부가 데이터 (외부API설계 §5)
 MAX_UPLOAD_BYTES = 11 * 1024 * 1024
 UPLOAD_PATH = f"{API_PREFIX}/session/complete"
+HEALTH_PATH = f"{API_PREFIX}/health"
 
 # 불변 상수 (시큐어코딩가이드 캡슐화-public 메서드로부터 반환된 private 배열)
 SECURITY_HEADERS = (
@@ -135,50 +141,63 @@ async def _send_error(send, err: AppError) -> None:
 
 
 def public(endpoint):
-    """인증 없이 호출 가능한 엔드포인트 표시 (health 전용)."""
+    """인증 없이 호출 가능한 엔드포인트 표시. `GET /health`에만 허용된다 (다른 경로에 붙이면 기동 거부)."""
     endpoint.__photoguard_public__ = True
     return endpoint
 
 
-def auth_dependency(fn):
-    """인증 의존성 표시. 공개 라우트가 아닌 모든 라우트는 이 표시가 있는 의존성을 정확히 하나 가져야 한다."""
-    fn.__photoguard_auth__ = True
-    return fn
+def auth_count(route: APIRoute, auth: tuple[Callable, ...]) -> int:
+    """라우트가 직접 선언한 허용 인증 callable 수 (객체 동일성으로 비교)."""
+    return sum(any(dep.call is fn for fn in auth) for dep in route.dependant.dependencies)
 
 
-def auth_count(route) -> int:
-    return sum(getattr(dep.call, "__photoguard_auth__", False) is True for dep in route.dependant.dependencies)
-
-
-def _assert_guarded(app: FastAPI) -> None:
-    """기본 거부: 인증 의존성이 없거나 둘 이상인 라우트가 있으면 기동하지 않는다 (OWASP API2)."""
+def assert_guarded(app: FastAPI, auth: tuple[Callable, ...]) -> None:
+    """기본 거부 (OWASP API2): 최종 라우트 트리의 모든 라우트는 APIRoute이고 허용 인증 callable을 정확히 하나 가진다.
+    Mount·Starlette Route(검사 불가)와 health 밖의 @public은 거부한다. 문서 경로(디버그 전용)만 예외."""
+    docs = {app.docs_url, app.openapi_url, app.swagger_ui_oauth2_redirect_url} - {None}
     for route in app.routes:
-        dependant = getattr(route, "dependant", None)
-        if dependant is None or getattr(route.endpoint, "__photoguard_public__", False):
+        if isinstance(route, Route) and not isinstance(route, APIRoute) and route.path in docs:
             continue
-        if auth_count(route) != 1:
+        if not isinstance(route, APIRoute):
+            raise RuntimeError(f"unsupported route type: {type(route).__name__}")
+        if getattr(route.endpoint, "__photoguard_public__", False):
+            if route.path == HEALTH_PATH and route.methods == {"GET"}:
+                continue
+            raise RuntimeError(f"public route outside health: {route.path}")
+        if auth_count(route, auth) != 1:
             raise RuntimeError(f"route without exactly one auth dependency: {route.path}")
 
 
-def create_app(name: str, routers: list[APIRouter]) -> FastAPI:
+def create_app(name: str, routers: list[APIRouter], auth: tuple[Callable, ...]) -> FastAPI:
+    """auth: 라우트가 선언할 수 있는 인증 의존성 (require_partner, require_session). 그 밖의 의존성은 인증으로 치지 않는다."""
     debug = get_settings().app_debug
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        assert_guarded(app, auth)  # 기동 시 최종 라우트 트리 재검사 (create_app 뒤에 추가된 라우트 포함)
+        yield
+
     app = FastAPI(
         title=f"photo-guard {name}",
         docs_url=f"{API_PREFIX}/docs" if debug else None,
         redoc_url=None,
         openapi_url=f"{API_PREFIX}/openapi.json" if debug else None,
+        lifespan=lifespan,
     )
 
-    @app.get(f"{API_PREFIX}/health")
+    @app.get(HEALTH_PATH)
     @public
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    for router in routers:  # 즉시 등록(지연 include 아님) → 아래 기동 검사와 시험이 평탄한 라우트 목록을 본다
+    for router in routers:  # 즉시 등록(지연 include 아님) → 평탄한 라우트 목록을 검사한다
         for route in router.routes:
-            app.add_api_route(API_PREFIX + route.path, route.endpoint, methods=route.methods,
-                              dependencies=route.dependencies, status_code=route.status_code)
-    _assert_guarded(app)
+            if isinstance(route, APIRoute):
+                app.add_api_route(API_PREFIX + route.path, route.endpoint, methods=route.methods,
+                                  dependencies=route.dependencies, status_code=route.status_code)
+            else:
+                app.router.routes.append(route)  # APIRoute가 아닌 라우트(Route·Mount)는 아래 검사가 거부한다
+    assert_guarded(app, auth)
 
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError):

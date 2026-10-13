@@ -1,11 +1,15 @@
 """운영 CLI (외부API설계 §2·§3): 등록 출력·정지·보존기간 정리."""
 
+import os
 from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import text
 
+from pydantic import ValidationError
+
 from app import cli
+from app.core import config
 from app.core.security import open_secret
 from tests.conftest import admin_engine, create_session, new_partner, session_row
 
@@ -42,3 +46,21 @@ def test_purge_sessions_removes_only_retention_expired_rows(partner):
     assert session_row(recent)["state"] == "created"
     with admin_engine.begin() as conn:
         assert conn.execute(text("SELECT count(*) FROM sessions")).scalar_one() == 1
+
+
+def test_settings_errors_never_echo_input_values(monkeypatch):
+    """R7 F8: 잘못된 SECRETS_KEY·누락 필드의 검증 오류에 입력값(비밀·환경 사전)이 실리지 않고, 기동은 필드 이름만 남기고 끝난다."""
+    monkeypatch.delenv("DATABASE_URL")
+    leaked = ("not-base64-SECRETVALUE", os.environ["REDIS_URL"], os.environ["PARTNER_PEPPER"])
+    with pytest.raises(ValidationError) as info:
+        config.Settings(_env_file=None, secrets_key="not-base64-SECRETVALUE")
+    assert not any(v in str(info.value) for v in leaked)
+    with pytest.raises(SystemExit) as info:
+        config.load_settings(_env_file=None, secrets_key="not-base64-SECRETVALUE")
+    message = str(info.value)
+    assert message == "invalid settings: database_url, secrets_key" and info.value.__suppress_context__
+    assert not any(v in message for v in leaked)
+    monkeypatch.setenv("ALLOWED_ORIGINS", "[not-json SECRETVALUE")  # 파싱 실패(SettingsError)도 필드 이름만
+    with pytest.raises(SystemExit) as info:
+        config.load_settings(_env_file=None)
+    assert str(info.value) == "invalid settings: allowed_origins"

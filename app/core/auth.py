@@ -1,6 +1,7 @@
 """인증 의존성 2개 — 서버 간(Bearer API 키)과 브라우저(세션 토큰 헤더)를 분리한다 (외부API설계 §4·§5·§7).
 
-서로 바꿔 넣으면 형식 검사에서 401. 모든 라우트는 둘 중 정확히 하나를 선언해야 한다 (app_factory가 기동 시 확인).
+서로 바꿔 넣으면 형식 검사에서 401. 모든 라우트는 둘 중 정확히 하나를 선언해야 한다 (app_factory가 callable 동일성으로 확인).
+인증 전 레이트리밋은 둘 다 신뢰된 접속 IP 기준 (보안-16 반복 인증시도 제한).
 """
 
 import hmac
@@ -11,7 +12,6 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy import select
 
-from app.core.app_factory import auth_dependency
 from app.core.db import transaction
 from app.core.errors import Unauthenticated
 from app.core.security import client_ip, partner_key_hash, rate_limit, security_event, session_token_hash
@@ -21,6 +21,8 @@ from app.models import Partner, Session
 # pk_<env>_<partner_id>_<32바이트 urlsafe> / st_<32바이트 urlsafe>. 고정 형식 밖은 조회 없이 거부
 _API_KEY = re.compile(r"pk_(test|live)_(cp_[0-9a-f]{8})_[A-Za-z0-9_-]{43}")
 _SESSION_TOKEN = re.compile(r"st_[A-Za-z0-9_-]{43}")
+PARTNER_AUTH_PER_MINUTE = 60
+SESSION_AUTH_PER_MINUTE = 120  # 교사 화면의 정상 호출(조회·완료·취소 수 회)보다 넉넉하고, 토큰 추측 시도는 막는다
 
 
 def _key_matches(partner: Partner, digest: bytes) -> bool:
@@ -35,10 +37,9 @@ def _key_matches(partner: Partner, digest: bytes) -> bool:
     )
 
 
-@auth_dependency
 def require_partner(request: Request) -> Partner:
     """`Authorization: Bearer pk_…` → partner_id로 조회, HMAC 비교, 활성 상태 확인."""
-    rate_limit("auth", client_ip(request), 60, 60)  # 인증 전 접속 IP 기준 (보안-16 반복 인증시도 제한)
+    rate_limit("auth", client_ip(request), PARTNER_AUTH_PER_MINUTE, 60)
     header = request.headers.get("authorization", "")
     match = _API_KEY.fullmatch(header.removeprefix("Bearer ")) if header.startswith("Bearer ") else None
     if match is None:
@@ -53,9 +54,9 @@ def require_partner(request: Request) -> Partner:
     return partner
 
 
-@auth_dependency
 def require_session(request: Request) -> Session:
-    """`X-Session-Token: st_…` → 토큰 HMAC으로 조회. 만료 시각이 지난 세션은 여기서 expired로 전환한다."""
+    """`X-Session-Token: st_…` → 토큰 HMAC으로 조회. 만료·처리 기한이 지난 세션은 여기서 수렴시킨다 (expire_if_due)."""
+    rate_limit("session_auth", client_ip(request), SESSION_AUTH_PER_MINUTE, 60)  # DB 조회 전, 접속 IP 기준
     token = request.headers.get("x-session-token", "")
     if _SESSION_TOKEN.fullmatch(token) is None:
         security_event("session_rejected")

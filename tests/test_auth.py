@@ -2,9 +2,15 @@
 
 import json
 
+import pytest
+from fastapi import APIRouter, Depends
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
 from sqlalchemy import text
+from starlette.routing import Mount, Route
 
-from app.core.app_factory import auth_count
+from app.core import auth
+from app.core.app_factory import auth_count, create_app, public
 from app.core.auth import require_partner, require_session
 from app.services import api
 from tests.conftest import (
@@ -23,10 +29,14 @@ from tests.conftest import (
     session_row,
 )
 
+AUTH = (require_partner, require_session)
+
 
 def test_every_route_declares_exactly_one_auth_dependency():
-    """구조적 기본 거부: /health 외 모든 라우트는 require_partner 또는 require_session 중 정확히 하나를 가진다."""
-    routes = [r for r in api.app.app.routes if hasattr(r, "dependant")]
+    """구조적 기본 거부: 최종 라우트 트리는 전부 APIRoute이고, /health 외 모든 라우트는 require_partner 또는
+    require_session(callable 동일성) 중 정확히 하나를 가진다."""
+    routes = api.app.app.routes
+    assert all(isinstance(r, APIRoute) for r in routes)  # Route·Mount 등 검사 밖 라우트 없음
     assert {r.path for r in routes} == {
         "/api/v1/health", "/api/v1/sessions", "/api/v1/sessions/{session_id}",
         "/api/v1/session", "/api/v1/session/complete", "/api/v1/session/cancel",
@@ -34,11 +44,66 @@ def test_every_route_declares_exactly_one_auth_dependency():
     for route in routes:
         calls = [d.call for d in route.dependant.dependencies]
         if route.path == "/api/v1/health":
-            assert calls == []
+            assert calls == [] and route.methods == {"GET"}
             continue
-        assert auth_count(route) == 1 and (calls.count(require_partner) + calls.count(require_session)) == 1
+        assert auth_count(route, AUTH) == 1 and (calls.count(require_partner) + calls.count(require_session)) == 1
         assert (require_session in calls) == route.path.startswith("/api/v1/session/") or route.path == "/api/v1/session"
     assert client().get("/api/v1/health").status_code == 200
+    with TestClient(api.app):  # 기동(lifespan) 재검사도 통과
+        pass
+
+
+def _fake_auth():
+    return None
+
+
+_fake_auth.__photoguard_auth__ = True  # 예전 표시 속성만 흉내 낸 가짜 인증
+
+
+def test_guard_rejects_unguarded_routes():
+    """R7 F11 음성 시험: Starlette Route·Mount, 표시만 붙인 가짜 의존성, health 밖의 @public은 모두 기동 거부."""
+
+    def ok():
+        return {}
+
+    async def plain(request):
+        return None
+
+    def with_route(route):
+        router = APIRouter()
+        router.routes.append(route)
+        return router
+
+    marker_only = APIRouter()
+    marker_only.add_api_route("/fake", ok, dependencies=[Depends(_fake_auth)])
+    def open_endpoint():
+        return {}
+
+    public_business = APIRouter()
+    public_business.add_api_route("/open", public(open_endpoint))
+    nested = APIRouter()
+    nested.add_api_route("/nested", ok, dependencies=[Depends(lambda s=Depends(require_session): s)])  # 간접 선언도 불인정
+    for router in (with_route(Route("/plain", plain)), with_route(Mount("/m", app=plain)), marker_only,
+                   public_business, nested):
+        with pytest.raises(RuntimeError):
+            create_app("x", [router], auth=AUTH)
+    # create_app 뒤에 추가된 라우트는 기동(lifespan) 검사에서 걸린다
+    good = APIRouter()
+    good.add_api_route("/ok", ok, dependencies=[Depends(require_partner)])
+    app = create_app("x", [good], auth=AUTH)
+    app.app.router.routes.append(Route("/late", plain))
+    with pytest.raises(RuntimeError):
+        with TestClient(app):
+            pass
+
+
+def test_session_auth_rate_limited_by_ip_before_lookup(monkeypatch):
+    """R7 F6: 형식이 맞는 임의 토큰을 반복해도 접속 IP 기준 제한에 걸린다 (DB 조회 전)."""
+    monkeypatch.setattr(auth, "SESSION_AUTH_PER_MINUTE", 3)
+    for _ in range(3):
+        assert browser(new_token()).get("/api/v1/session").status_code == 401
+    r = browser(new_token()).get("/api/v1/session")
+    assert r.status_code == 429 and r.json()["code"] == "RATE_LIMITED"
 
 
 def test_partner_key_matrix(partner):

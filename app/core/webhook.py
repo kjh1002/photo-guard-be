@@ -4,7 +4,11 @@
 - 서명: `PhotoGuard-Signature: v1=<hex HMAC-SHA256(webhook_secret, "<timestamp>." + payload_bytes)>`.
 - 접속 시점 SSRF 검사: 전송 직전 A/AAAA 해석 → live는 전부 공인 주소여야 함 → 검사한 IP로 TCP 연결하되
   TLS SNI·인증서 검증은 원래 호스트명으로 (시큐어코딩가이드 입력데이터검증-서버사이드 요청 위조, 보안기능-인증서 검증).
-- stdlib http.client: 리다이렉트를 따르지 않고 프록시 환경변수를 읽지 않는다. 응답은 4KiB까지만 읽는다.
+- 절대 기한: DNS 해석·연결·TLS·전송·응답 수신·재시도를 합쳐 `callback_deadline_seconds`. 소켓 작업마다 남은 시간을
+  timeout으로 다시 걸고, 기한이 지나면 소켓을 닫는다. 응답은 상태줄+헤더 8KiB·50개, 본문 4KiB, 그 뒤(chunk·trailer) 2KiB까지만 받는다.
+- 전송·재시도 직전마다 제휴사 행을 DB에서 다시 읽는다: 정지면 보내지 않고, 서명 비밀 교체는 즉시 반영된다.
+  이미 네트워크로 나간 바이트는 회수할 수 없다 ("정지"는 다음 전송부터).
+- stdlib http.client: 리다이렉트를 따르지 않고 프록시 환경변수를 읽지 않는다.
 - 로그에는 세션 공개 ID·고정 오류코드·HTTP 상태만 남긴다 (URL·본문·응답 본문 금지).
 """
 
@@ -18,17 +22,23 @@ import re
 import secrets
 import socket
 import ssl
+import threading
 import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from app.core.config import get_settings
+from app.core.db import transaction
 from app.core.security import open_secret
 from app.models import Partner
 
 log = logging.getLogger("photoguard")
 ACK_MAX_BYTES = 4 * 1024
+RESPONSE_HEAD_MAX = 8 * 1024  # 상태줄 + 헤더
+RESPONSE_TAIL_MAX = 2 * 1024  # 본문 4KiB 뒤의 chunk 테두리·trailer
+RESPONSE_MAX_HEADERS = 50
 MAX_ATTEMPTS = 2
+MIN_ATTEMPT_SECONDS = 2.0  # 남은 기한이 이보다 짧으면 새 시도를 시작하지 않는다
 _PORTS = {"https": 443, "http": 80}
 _HOST = re.compile(r"[a-z0-9.-]{1,253}|[0-9a-f:.]{2,45}")  # 호스트명 또는 IP 리터럴 (urlsplit이 소문자·괄호 제거)
 
@@ -39,6 +49,14 @@ class CallbackUrlError(ValueError):
 
 class CallbackBlocked(CallbackUrlError):
     """live 제휴사의 주소가 공인 주소가 아니다 (사설·루프백·링크로컬·메타데이터 등)."""
+
+
+class SecretUnavailable(RuntimeError):
+    """서명 비밀을 복호화할 수 없다 (SECRETS_KEY 불일치). 전송 전이므로 호출자가 세션을 opened로 되돌린다."""
+
+
+class ResponseTooLarge(http.client.HTTPException):
+    """응답 헤더·본문·trailer가 상한을 넘었다. 수신처가 응답한 것이므로 재시도하지 않는다 (저장됐을 수 있음)."""
 
 
 @dataclass(frozen=True)
@@ -80,6 +98,26 @@ def resolve(host: str, port: int, env: str) -> str:
     return str(addresses[0])
 
 
+def _resolve_within(host: str, port: int, env: str, deadline: float) -> str:
+    """getaddrinfo에는 timeout이 없어 별도 스레드에서 기다린다. 기한을 넘기면 그 스레드는 버리고 실패로 본다."""
+    box: list = []
+
+    def run() -> None:
+        try:
+            box.append(resolve(host, port, env))
+        except (CallbackUrlError, OSError) as exc:
+            box.append(exc)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(max(deadline - time.monotonic(), 0.0))
+    if not box:
+        raise TimeoutError("dns deadline")
+    if isinstance(box[0], Exception):
+        raise box[0]
+    return box[0]
+
+
 def check_url(url: str, env: str, *, resolve_host: bool) -> None:
     """등록 시 검사. live 콜백은 DNS까지 확인한다 (등록 때 공인이어도 전송 때 다시 검사한다)."""
     scheme, host, port, _ = parse_url(url, env)
@@ -87,19 +125,75 @@ def check_url(url: str, env: str, *, resolve_host: bool) -> None:
         resolve(host, port, env)
 
 
-# ---------------------------------------------------------------- 전송
+# ---------------------------------------------------------------- 기한·수신량을 강제하는 소켓
 
 
-class _PinnedHTTPSConnection(http.client.HTTPSConnection):
-    """검사한 IP로 TCP 연결하고, TLS SNI·인증서 호스트명 검증은 원래 호스트명으로 한다 (DNS 재바인딩 차단)."""
+class _DeadlineMixin:
+    """소켓 작업마다 절대 기한까지 남은 시간을 timeout으로 걸고, 받은 바이트가 예산을 넘으면 끊는다.
+    조금씩 흘리는(slow-drip) 응답도 기한에 끝난다."""
 
-    def __init__(self, host: str, ip: str, port: int, timeout: float):
-        super().__init__(host, port, timeout=timeout, context=ssl.create_default_context())  # 검증·호스트명 확인 켜짐
-        self._ip = ip
+    deadline = float("inf")
+    budget = float("inf")
+    received = 0
+
+    def _arm(self) -> None:
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("callback deadline")
+        self.settimeout(remaining)
+
+    def recv_into(self, *args, **kwargs):
+        self._arm()
+        n = super().recv_into(*args, **kwargs)
+        self.received += n
+        if self.received > self.budget:
+            raise ResponseTooLarge()
+        return n
+
+    def recv(self, *args, **kwargs):
+        self._arm()
+        return super().recv(*args, **kwargs)
+
+    def send(self, *args, **kwargs):
+        self._arm()
+        return super().send(*args, **kwargs)
+
+    def sendall(self, *args, **kwargs):
+        self._arm()
+        return super().sendall(*args, **kwargs)
+
+
+class _DeadlineSocket(_DeadlineMixin, socket.socket):
+    pass
+
+
+class _DeadlineSSLSocket(_DeadlineMixin, ssl.SSLSocket):
+    pass
+
+
+class _PinnedConnection(http.client.HTTPConnection):
+    """검사한 IP로 TCP 연결하고, TLS SNI·인증서 호스트명 검증은 원래 호스트명으로 한다 (DNS 재바인딩 차단).
+    연결·핸드셰이크·전송·수신 모두 절대 기한을 따른다."""
+
+    def __init__(self, host: str, ip: str, port: int, tls: bool, deadline: float):
+        super().__init__(host, port)
+        self.default_port = 443 if tls else 80  # Host 헤더에 기본 포트를 붙이지 않게
+        self._ip, self._tls, self._deadline = ip, tls, deadline
 
     def connect(self) -> None:
-        sock = socket.create_connection((self._ip, self.port), self.timeout)
-        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+        sock = _DeadlineSocket(socket.AF_INET6 if ":" in self._ip else socket.AF_INET, socket.SOCK_STREAM)
+        sock.deadline = self._deadline
+        sock._arm()
+        sock.connect((self._ip, self.port))
+        if self._tls:
+            context = ssl.create_default_context()  # 검증·호스트명 확인 켜짐
+            context.sslsocket_class = _DeadlineSSLSocket
+            sock = context.wrap_socket(sock, server_hostname=self.host)  # 핸드셰이크도 남은 시간 안에
+            sock.deadline = self._deadline
+        self.sock = sock
+
+
+# ---------------------------------------------------------------- 전송
 
 
 def _multipart(boundary: bytes, payload: bytes, photo: bytes) -> bytes:
@@ -118,17 +212,15 @@ def sign(secret: str, timestamp: str, payload: bytes) -> str:
 
 
 def _post(scheme: str, host: str, ip: str, port: int, target: str, body: bytes, headers: dict, deadline: float):
-    timeout = max(deadline - time.monotonic(), 0.001)
-    if scheme == "https":
-        conn = _PinnedHTTPSConnection(host, ip, port, timeout)
-    else:  # test 제휴사만 (parse_url이 live의 http를 거절)
-        conn = http.client.HTTPConnection(ip, port, timeout=timeout)
-        headers["Host"] = host if port == 80 else f"{host}:{port}"
+    conn = _PinnedConnection(host, ip, port, scheme == "https", deadline)  # http는 test 제휴사만 (parse_url이 거절)
     try:
         conn.request("POST", target, body=body, headers=headers)
-        conn.sock.settimeout(max(deadline - time.monotonic(), 0.001))  # 전체 경과 기한: 응답 대기에도 적용
+        sock = conn.sock  # Connection: close 응답이면 getresponse 뒤 conn.sock이 None이 된다
+        sock.budget = RESPONSE_HEAD_MAX
         response = conn.getresponse()
-        # ponytail: 4KiB를 한 바이트씩 흘리는 응답은 소켓 타임아웃×바이트까지 늘어질 수 있음 — 필요하면 수신 워치독
+        if len(response.headers) > RESPONSE_MAX_HEADERS:
+            raise ResponseTooLarge()
+        sock.budget = sock.received + ACK_MAX_BYTES + 1 + RESPONSE_TAIL_MAX
         raw = response.read(ACK_MAX_BYTES + 1)
     finally:
         conn.close()
@@ -140,26 +232,43 @@ def _post(scheme: str, host: str, ip: str, port: int, target: str, body: bytes, 
         return response.status, None
 
 
-def deliver(partner: Partner, session_id: str, payload: dict, photo: bytes) -> Outcome:
-    """콜백 전송. 예외를 밖으로 내지 않고 고정 결과만 돌려준다. 정지된 제휴사에는 보내지 않는다."""
-    if partner.status != "active":
-        return Outcome("failed", 0, "PARTNER_SUSPENDED")
+def _fresh_partner(partner_id: str) -> Partner | None:
+    """전송 직전의 제휴사 행. 없거나 정지면 None."""
+    with transaction() as db:
+        partner = db.get(Partner, partner_id)
+    return partner if partner is not None and partner.status == "active" else None
+
+
+def deliver(partner_id: str, session_id: str, payload: dict, photo: bytes) -> Outcome:
+    """콜백 전송. 네트워크·수신처 오류는 밖으로 내지 않고 고정 결과만 돌려준다.
+    전송 전 확정 실패 중 서명 비밀 복호화 실패만 SecretUnavailable로 알린다 (호출자가 세션을 되돌린다)."""
     deadline = time.monotonic() + get_settings().callback_deadline_seconds
-    payload_bytes = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
-    boundary = secrets.token_hex(16).encode()
-    body = _multipart(boundary, payload_bytes, photo)
+    partner = _fresh_partner(partner_id)
+    if partner is None:
+        return Outcome("failed", 0, "PARTNER_SUSPENDED")
     try:
         scheme, host, port, target = parse_url(partner.callback_url, partner.env)
-        ip = resolve(host, port, partner.env)
+        ip = _resolve_within(host, port, partner.env, deadline)
     except CallbackBlocked:
         log.warning("callback blocked session=%s", session_id)
         return Outcome("failed", 0, "CALLBACK_BLOCKED")
-    except (CallbackUrlError, OSError):  # 등록값 손상·DNS 실패
+    except (CallbackUrlError, OSError):  # 등록값 손상·DNS 실패·DNS 기한 초과
         log.warning("callback unresolvable session=%s", session_id)
         return Outcome("delivery_unknown", 0, "CALLBACK_UNREACHABLE")
-    secret = open_secret(partner.webhook_secret_enc)  # 요청 범위에서만 복호화
+    payload_bytes = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
+    boundary = secrets.token_hex(16).encode()
+    body = _multipart(boundary, payload_bytes, photo)
     attempts = 0
     while True:
+        partner = _fresh_partner(partner_id)  # 매 시도 직전: 정지·서명 비밀 교체 반영. 재시도는 같은 주소·검사한 IP로
+        if partner is None:
+            return Outcome("failed" if attempts == 0 else "delivery_unknown", attempts, "PARTNER_SUSPENDED")
+        try:
+            secret = open_secret(partner.webhook_secret_enc)  # 요청 범위에서만 복호화
+        except ValueError:
+            if attempts == 0:
+                raise SecretUnavailable() from None
+            return Outcome("delivery_unknown", attempts, "SECRET_UNAVAILABLE")
         attempts += 1
         timestamp = str(int(time.time()))
         headers = {
@@ -170,14 +279,18 @@ def deliver(partner: Partner, session_id: str, payload: dict, photo: bytes) -> O
         }
         try:
             status, ack = _post(scheme, host, ip, port, target, body, headers, deadline)
-        except (OSError, http.client.HTTPException):  # 연결·시간 초과·TLS 검증 실패·불완전한 응답
-            if attempts < MAX_ATTEMPTS and time.monotonic() < deadline:
+        except ResponseTooLarge:
+            log.warning("callback response too large session=%s", session_id)
+            return Outcome("delivery_unknown", attempts, "CALLBACK_ERROR")
+        except (OSError, http.client.HTTPException):  # 연결·기한 초과·TLS 검증 실패·불완전한 응답
+            if attempts < MAX_ATTEMPTS and deadline - time.monotonic() >= MIN_ATTEMPT_SECONDS:
                 continue  # 같은 바이트로 1회 재시도
             log.warning("callback unreachable session=%s attempts=%d", session_id, attempts)
             return Outcome("delivery_unknown", attempts, "CALLBACK_UNREACHABLE")
         if 200 <= status < 300 and ack == {"delivery_id": session_id, "status": "stored"}:
             return Outcome("delivered", attempts, None)
         log.warning("callback not acknowledged session=%s status=%d", session_id, status)
-        if 300 <= status < 500:  # 명시적 거절·리다이렉트(미추종): 재시도 없이 실패 확정
+        if 400 <= status < 500:  # 명시적 거절: 재시도 없이 실패 확정
             return Outcome("failed", attempts, "CALLBACK_REJECTED")
-        return Outcome("delivery_unknown", attempts, "CALLBACK_ERROR")  # 5xx·ACK 불일치: 저장됐을 수 있음
+        # 3xx(미추종, 저장 여부 모름)·5xx·ACK 불일치: 저장됐을 수 있음
+        return Outcome("delivery_unknown", attempts, "CALLBACK_ERROR")

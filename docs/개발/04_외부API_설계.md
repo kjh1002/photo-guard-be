@@ -39,9 +39,9 @@ API 키 형식 `pk_<env>_<partner_id>_<32바이트 urlsafe>` → 조회는 partn
 |---|---|
 | id `s_<16hex>` | **공개 세션 ID** (로그·콜백·상태조회·복귀 URL에 사용) |
 | token_hash | 비밀 토큰 `st_<32바이트 urlsafe>`의 HMAC(SESSION_PEPPER). 원문은 생성 응답에만 |
-| partner_id, idempotency_key (partner 내 유일, nullable) | |
+| partner_id, idempotency_key (partner 내 유일, nullable), request_hash, idem_response_enc | 멱등 재요청에 돌려줄 원래 응답(토큰 포함)은 SECRETS_KEY로 AES-GCM 암호화해 행에 둔다 (Redis·평문 없음) |
 | state | `created → opened → processing → delivered` / `delivery_unknown` / `failed` / `cancelled` / `expired` |
-| attempt_id | processing 선점 소유자. 늦게 돌아온 옛 작업이 상태를 덮지 못하게 |
+| attempt_id, processing_deadline | processing 선점 소유자와 처리 기한(선점+90초). 늦게 돌아온 옛 작업이 상태를 덮지 못하게. 기한이 지나도 processing이면(프로세스 종료·DB 장애) 다음 조회·인증이 `delivery_unknown`(PROCESSING_INTERRUPTED)으로 수렴 |
 | modes, state_param(≤128, 제휴사 복귀용 opaque) | |
 | mode, exposed_count, full_review_confirmed, no_exposed_confirmed, rules_version | 완료 시 기록 (아동 id·이름 없음) |
 | delivery_attempts, error_code | 고정 코드만 |
@@ -52,14 +52,14 @@ API 키 형식 `pk_<env>_<partner_id>_<32바이트 urlsafe>` → 조회는 partn
 - `opened → processing`(선점, attempt_id 발급) → 검증·정규화·전송.
   - 전송 전 확정 실패(검증 422 등) → `opened`로 복귀 (같은 attempt_id 조건).
   - 콜백 **2xx + ACK 일치** → `delivered`. **4xx(명시적 거절)** → `failed`(error_code) — 재시도 불가, 교사에게 안내.
-  - **타임아웃·연결 오류·5xx·ACK 불일치·DB 갱신 실패** → `delivery_unknown`. 다시 열지 않는다. 교사에게 "전달 확인 불가, 알림장에서 확인" 안내.
-- 만료: `expires_at` 경과는 어느 전이에서도 거부(`expired`로 전환). 재조회·실패가 만료를 연장하지 않음.
+  - **타임아웃·연결 오류·3xx(미추종)·5xx·ACK 불일치·DB 갱신 실패** → `delivery_unknown`. 다시 열지 않는다. 전송 직전 재조회에서 제휴사가 정지면 보내지 않고 `failed`(PARTNER_SUSPENDED); 서명 비밀 복호화 실패는 전송 전 확정 실패로 `opened` 복귀(503). 교사에게 "전달 확인 불가, 알림장에서 확인" 안내.
+- 만료: **전송 전 전이**(열기·선점·복귀·취소)는 `expires_at > clock_timestamp()`(문장 실행 시각) 조건으로 거부하고 `expired`로 전환. **전송 후 기록**(delivered 등)은 만료와 무관하게 선점 소유자(attempt_id)만 확인한다(실제 결과 보존). 재조회·실패가 만료를 연장하지 않음.
 - Redis `sess:<id>`: 아동 스냅샷 `{children, class_name}` JSON, TTL = expires_at. 완료·취소·만료·실패 시 즉시 삭제. Redis 유실 시 세션은 진행 불가(410)이며 DB 상태는 그대로. Redis 영속화(RDB/AOF) 꺼진 설정 유지.
 - 보존: 종료 상태 90일 후 `purge-sessions` (cron 문서화). 이름·아동 id·사진은 어떤 열에도 없음.
 
 ## 4. API — 서버 간 (Bearer)
 
-`Authorization: Bearer pk_...`. Origin 검사 없음. 레이트리밋: 인증 전 IP 60/분, 인증 후 partner 세션 생성 60/분·활성 세션 200.
+`Authorization: Bearer pk_...`. Origin 검사 없음. 레이트리밋: 인증 전 IP 60/분, 인증 후 partner 세션 생성 60/분·활성 세션 200 (생성은 partner별 advisory lock으로 직렬화: 멱등 재조회 → 상한 확인 → INSERT가 원자적).
 
 **`POST /api/v1/sessions`** (선택 헤더 `Idempotency-Key` ≤ 64자)
 ```json
@@ -75,7 +75,7 @@ API 키 형식 `pk_<env>_<partner_id>_<32바이트 urlsafe>` → 조회는 partn
 
 ## 5. API — 브라우저 (헤더 `X-Session-Token`, 쿠키 없음, Origin 검사 적용)
 
-고정 경로 3개. 비밀 토큰은 헤더로만, 경로·쿼리에 절대 넣지 않는다.
+고정 경로 3개. 비밀 토큰은 헤더로만, 경로·쿼리에 절대 넣지 않는다. 레이트리밋: 인증 전 IP 120/분(DB 조회 전), 인증 후 완료 시도 세션당 10회·제휴사당 300/10분.
 
 - **`GET /api/v1/session`** → `{session_id, partner_name, class_name, children[{id,name,consent}], modes, expires_at, state}`. `created → opened`. `processing/종료 상태` → 409/410 고정 코드.
 - **`POST /api/v1/session/complete`** (multipart ≤ 11MiB): `file`, `mode`, `exposed_child_ids`(JSON), `full_review_confirmed`, `no_exposed_confirmed`.

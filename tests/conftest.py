@@ -154,7 +154,7 @@ def force(session_id: str, **values) -> None:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    """제휴사 수신처 흉내. server.mode로 응답을 고른다: ack·reject·error·mismatch·redirect·drop·sleep·big."""
+    """제휴사 수신처 흉내. server.mode로 응답을 고른다: ack·reject·error·mismatch·redirect·drop·sleep·timeout·big·drip·bigheaders·manyheaders."""
 
     def log_message(self, *args):  # 시험 출력에 요청 라인을 남기지 않는다
         pass
@@ -177,6 +177,33 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/elsewhere")
             self.end_headers()
+            return
+        if mode == "drip":  # 헤더는 정상, 본문을 0.5초마다 1바이트씩 끝없이 흘린다 (소켓 timeout보다 짧은 간격)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "100000")
+            self.end_headers()
+            try:
+                while True:
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                    time.sleep(0.5)
+            except OSError:  # 클라이언트가 기한에 끊었다
+                return
+        if mode in ("bigheaders", "manyheaders"):  # 정상 ACK 본문이지만 헤더가 상한(8KiB·50개)을 넘는다
+            self.send_response(200)
+            if mode == "bigheaders":
+                for i in range(2):
+                    self.send_header(f"X-Pad-{i}", "x" * 8000)
+            else:
+                for i in range(60):
+                    self.send_header(f"X-H-{i}", "1")
+            mode = "ack"
+            self.send_header("Content-Type", "application/json")
+            raw = json.dumps({"delivery_id": self.headers.get("PhotoGuard-Delivery-Id"), "status": "stored"}).encode()
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
             return
         status, payload = {
             "ack": (200, {"delivery_id": self.headers.get("PhotoGuard-Delivery-Id"), "status": "stored"}),

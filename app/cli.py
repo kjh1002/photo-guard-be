@@ -8,8 +8,10 @@
     python -m app.cli rotate-webhook-secret <partner_id>
     python -m app.cli suspend-partner <partner_id>
     python -m app.cli purge-sessions                      # 보존기간(90일) 지난 세션 삭제. cron으로 매일 실행
+    python -m app.cli drop-legacy-schemas --yes           # 일회성: v0 참조 앱 스키마·역할 제거 (partners가 비어 있을 때만)
 
 발급 출력(api_key·webhook_secret)은 표준출력에 1회뿐이다(로그 아님). 운영자는 이 출력이 CI·작업 기록에 남지 않게 한다.
+스크립트(smoke·demo)는 `create_partner(args, emit=False)`로 호출해 발급값을 출력하지 않고 반환값만 쓴다.
 """
 
 import argparse
@@ -22,7 +24,7 @@ from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import create_engine, delete, func
+from sqlalchemy import create_engine, delete, func, text
 from sqlalchemy.orm import Session as DbSession
 
 from app.core.config import get_settings
@@ -30,7 +32,12 @@ from app.core.security import partner_key_hash, seal_secret
 from app.core.webhook import CallbackUrlError, check_url
 from app.models import Base, Partner, Session
 
-SECURITY_SQL = Path(__file__).resolve().parent.parent / "migrations" / "security.sql"
+MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
+SECURITY_SQL = MIGRATIONS / "security.sql"
+COLUMNS_SQL = MIGRATIONS / "2026-10-13_sessions_r7.sql"  # 기존 테이블 열 추가 (멱등)
+DROP_LEGACY_SQL = MIGRATIONS / "2026-10-13_drop_reference_app.sql"
+LEGACY_SCHEMAS = ("identity", "consent", "photo", "dist", "audit", "sec")
+LEGACY_ROLES = ("svc_identity", "svc_consent", "svc_photo", "svc_distribution", "svc_verdict", "svc_notification")
 KEY_OVERLAP = timedelta(hours=24)
 _PARTNER_ID = re.compile(r"cp_[0-9a-f]{8}")
 
@@ -87,12 +94,34 @@ def migrate(_args) -> None:
     with engine.begin() as conn:
         Base.metadata.create_all(conn)
         # 여러 문장으로 된 고정 SQL 파일(동적 SQL 없음)을 파라미터 없이 실행
-        conn.connection.driver_connection.execute(SECURITY_SQL.read_text(encoding="utf-8"))
+        for sql in (COLUMNS_SQL, SECURITY_SQL):
+            conn.connection.driver_connection.execute(sql.read_text(encoding="utf-8"))
     log.info("migrated")
 
 
-def create_partner(args) -> tuple[str, str, str]:
-    """제휴사 등록. (partner_id, api_key, webhook_secret)을 돌려주고 1회 출력한다."""
+def drop_legacy_schemas(args) -> None:
+    """일회성 전환: v0 참조 앱의 스키마 6개·역할 6개를 제거한다 (migrate와 분리된 파괴 작업, R7 F10).
+
+    대상 DB에 이미 제휴사가 등록돼 있으면 운영 중인 DB로 보고 중단한다. 지울 대상을 먼저 로그에 남긴다.
+    """
+    if not args.yes:
+        sys.exit("destructive: re-run with --yes after taking a backup")
+    engine = admin_engine()
+    with engine.begin() as conn:
+        if conn.execute(text("SELECT to_regclass('public.partners') IS NOT NULL")).scalar_one() and \
+                conn.execute(text("SELECT count(*) FROM partners")).scalar_one():
+            sys.exit("refusing: partners table is not empty (this database is in use)")
+        schemas = conn.execute(text("SELECT nspname FROM pg_namespace WHERE nspname = ANY(:names)"),
+                               {"names": list(LEGACY_SCHEMAS)}).scalars().all()
+        roles = conn.execute(text("SELECT rolname FROM pg_roles WHERE rolname = ANY(:names)"),
+                             {"names": list(LEGACY_ROLES)}).scalars().all()
+        log.info("dropping schemas=%s roles=%s", sorted(schemas), sorted(roles))
+        conn.connection.driver_connection.execute(DROP_LEGACY_SQL.read_text(encoding="utf-8"))  # 고정 SQL, 파라미터 없음
+    log.info("legacy schemas dropped")
+
+
+def create_partner(args, emit: bool = True) -> tuple[str, str, str]:
+    """제휴사 등록. (partner_id, api_key, webhook_secret)을 돌려주고, emit이면 1회 출력한다 (스크립트는 emit=False)."""
     if not 1 <= len(args.name) <= 64 or not args.name.isprintable():
         sys.exit("name must be 1-64 printable characters")
     try:
@@ -108,7 +137,8 @@ def create_partner(args) -> tuple[str, str, str]:
             id=partner_id, name=args.name, env=args.env, api_key_hash=partner_key_hash(api_key),
             webhook_secret_enc=seal_secret(webhook_secret), callback_url=args.callback, return_url=args.return_url,
         ))
-    _issue(partner_id=partner_id, api_key=api_key, webhook_secret=webhook_secret)
+    if emit:
+        _issue(partner_id=partner_id, api_key=api_key, webhook_secret=webhook_secret)
     return partner_id, api_key, webhook_secret
 
 
@@ -173,6 +203,9 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("partner_id", type=_partner_id)
         p.set_defaults(fn=fn)
     sub.add_parser("purge-sessions").set_defaults(fn=purge_sessions)
+    p = sub.add_parser("drop-legacy-schemas")
+    p.add_argument("--yes", action="store_true", help="백업을 확인했고 구 스키마·역할을 지운다")
+    p.set_defaults(fn=drop_legacy_schemas)
     args = parser.parse_args(argv)
     logging.basicConfig(format="%(message)s", level=logging.INFO)
     args.fn(args)

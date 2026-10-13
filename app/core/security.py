@@ -48,18 +48,19 @@ def session_token_hash(token: str) -> bytes:
 # ---------------------------------------------------------------- 비밀 저장 암호화
 
 
-def seal_secret(plain: str) -> bytes:
-    """웹훅 서명 비밀을 SECRETS_KEY로 AES-256-GCM 암호화한다. 형식: nonce(12) | 암호문+태그."""
+def seal_secret(plain: str, aad: bytes = _SECRET_AAD) -> bytes:
+    """비밀(웹훅 서명 비밀, 멱등 응답)을 SECRETS_KEY로 AES-256-GCM 암호화한다. 형식: nonce(12) | 암호문+태그.
+    aad는 용도 구분(다른 용도의 암호문을 바꿔 넣지 못하게)."""
     nonce = os.urandom(_NONCE_LEN)
-    return nonce + AESGCM(get_settings().secrets_key_bytes()).encrypt(nonce, plain.encode(), _SECRET_AAD)
+    return nonce + AESGCM(get_settings().secrets_key_bytes()).encrypt(nonce, plain.encode(), aad)
 
 
-def open_secret(blob: bytes) -> str:
-    """복호화는 전송 함수 안(요청 범위)에서만 호출한다. 인증 실패는 비밀을 돌려주지 않고 끝낸다."""
+def open_secret(blob: bytes, aad: bytes = _SECRET_AAD) -> str:
+    """복호화는 쓰는 곳(요청 범위)에서만 호출한다. 인증 실패는 비밀을 돌려주지 않고 끝낸다."""
     try:
-        return AESGCM(get_settings().secrets_key_bytes()).decrypt(blob[:_NONCE_LEN], blob[_NONCE_LEN:], _SECRET_AAD).decode()
-    except InvalidTag as exc:
-        raise ValueError("webhook secret corrupt") from exc
+        return AESGCM(get_settings().secrets_key_bytes()).decrypt(blob[:_NONCE_LEN], blob[_NONCE_LEN:], aad).decode()
+    except (InvalidTag, ValueError) as exc:  # ValueError: 길이가 짧은 손상 blob
+        raise ValueError("sealed value corrupt") from exc
 
 
 # ---------------------------------------------------------------- Redis

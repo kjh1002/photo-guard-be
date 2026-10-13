@@ -6,7 +6,7 @@
 제휴사 수신처는 이 스크립트 안의 작은 HTTP 서버(0.0.0.0:임의 포트)가 맡는다. api 컨테이너가 이 호스트에 닿을 주소가 필요하다.
   - Docker Desktop(macOS/Windows): 기본값 `host.docker.internal`
   - Linux 서버: docker 브리지 주소 (예: `--callback-host 172.17.0.1`, `ip -4 addr show docker0`)
-제휴사 등록은 CLI 함수(svc_cli)로 하고, 나머지는 전부 HTTP로 진행한다. PARTNER_PEPPER·SECRETS_KEY 등은 .env에서 읽는다.
+제휴사 등록은 CLI 함수(svc_cli, emit=False → 발급값을 출력하지 않음)로 하고, 나머지는 전부 HTTP로 진행한다. PARTNER_PEPPER·SECRETS_KEY 등은 .env에서 읽는다.
 """
 
 import argparse
@@ -138,10 +138,10 @@ def main() -> None:
     receiver = start_receiver("")
     callback = f"http://{args.callback_host}:{receiver.server_address[1]}/photoguard/result"
     partner_id, api_key, webhook_secret = cli.create_partner(SimpleNamespace(
-        name="스모크알림장", env="test", callback=callback, return_url=f"{base}/partner/return?class=c-55"))
+        name="스모크알림장", env="test", callback=callback, return_url=f"{base}/partner/return?class=c-55"), emit=False)
     receiver.secret = webhook_secret
     other_id, other_key, _ = cli.create_partner(SimpleNamespace(
-        name="다른알림장", env="test", callback=callback, return_url=f"{base}/other/return"))
+        name="다른알림장", env="test", callback=callback, return_url=f"{base}/other/return"), emit=False)
     log.info("1. 제휴사 등록 OK (%s, %s)", partner_id, other_id)
 
     with httpx.Client(base_url=base, timeout=60, headers={"Authorization": f"Bearer {api_key}"}) as host, \

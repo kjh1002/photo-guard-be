@@ -23,10 +23,12 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.core import jobs, sessions, webhook
 from app.core.app_factory import create_app
-from app.core.auth import PartnerDep, SessionDep
+from app.core.auth import PartnerDep, SessionDep, require_partner, require_session
 from app.core.config import get_settings
 from app.core.db import transaction
 from app.core.errors import (
+    AppError,
+    Busy,
     Conflict,
     ConsentRequired,
     IdempotencyConflict,
@@ -38,8 +40,8 @@ from app.core.errors import (
     SessionGone,
     SessionProcessing,
 )
-from app.core.security import check_origin, keyed_hash, rate_limit, redis_call, redis_client
-from app.core.upload import UploadSlot, receive_upload
+from app.core.security import check_origin, keyed_hash, open_secret, rate_limit, seal_secret
+from app.core.upload import SESSION_LOCK_SECONDS, UploadSlot, receive_upload
 from app.models import RULES_VERSION, TERMINAL_STATES, Partner, Session
 from photoguard.image import NormalizedImage
 
@@ -48,8 +50,12 @@ partner_router = APIRouter()
 browser_router = APIRouter(dependencies=[Depends(check_origin)])
 
 MAX_ACTIVE_SESSIONS = 200
+# 인증 뒤 완료 시도 제한: 세션당 수명 동안 10회, 제휴사당 10분에 300회 (유효 토큰으로 검증 실패를 반복하는 남용 차단)
+COMPLETE_PER_SESSION = 10
+COMPLETE_PER_PARTNER, COMPLETE_PARTNER_WINDOW = 300, 600
 Mode = Literal["group", "individual"]
 _IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+_IDEM_AAD = b"idem_response"
 
 
 # ---------------------------------------------------------------- 입력 모델
@@ -145,6 +151,8 @@ def _status_view(s: Session) -> dict:
 
 @partner_router.post("/sessions", status_code=201)
 def create_session(body: SessionIn, request: Request, partner: PartnerDep):
+    """세션 발급. 제휴사별 advisory lock 안에서 멱등 재조회 → 활성 상한 확인 → 원장 INSERT → Redis 스냅샷 → 커밋
+    순서로 원자적이다 (R7 F5). 멱등 응답은 원장 행에 암호화해 두므로 Redis 유실·재시작 뒤에도 같은 응답을 준다 (F12)."""
     settings = get_settings()
     rate_limit("sessions", partner.id, 60, 60)
     idem_key = request.headers.get("idempotency-key")
@@ -154,12 +162,21 @@ def create_session(body: SessionIn, request: Request, partner: PartnerDep):
     token = "st_" + secrets.token_urlsafe(32)
     session_id = "s_" + secrets.token_hex(8)
     expires_at = datetime.now(UTC) + timedelta(seconds=settings.session_ttl_seconds)
+    response = {"session_id": session_id, "session_token": token, "url": f"{settings.allowed_origins[0]}/#/s/{token}",
+                "expires_at": expires_at.isoformat()}
+    snapshot = {"class_name": body.class_name, "children": [c.model_dump() for c in body.children]}
     try:
         with transaction() as db:
+            # 제휴사별 생성 직렬화: 같은 멱등키 동시 요청·활성 상한 경계의 동시 INSERT를 막는다 (트랜잭션 종료 시 해제)
+            db.execute(select(func.pg_advisory_xact_lock(func.hashtext(partner.id))))
+            if idem_key is not None:
+                replay = _idempotent_replay(db, partner.id, idem_key, request_hash)
+                if replay is not None:
+                    return replay
             active = db.execute(
                 select(func.count()).select_from(Session).where(
                     Session.partner_id == partner.id, Session.state.in_(("created", "opened", "processing")),
-                    Session.expires_at > func.now(),
+                    Session.expires_at > func.clock_timestamp(),
                 )
             ).scalar_one()
             if active >= MAX_ACTIVE_SESSIONS:
@@ -167,33 +184,28 @@ def create_session(body: SessionIn, request: Request, partner: PartnerDep):
             db.add(Session(
                 id=session_id, token_hash=keyed_hash("session", token, settings.session_pepper.get_secret_value()),
                 partner_id=partner.id, idempotency_key=idem_key, request_hash=request_hash, state="created",
+                idem_response_enc=seal_secret(json.dumps(response), _IDEM_AAD) if idem_key is not None else None,
                 modes=",".join(body.modes), state_param=body.state, expires_at=expires_at,
             ))
-    except IntegrityError:
-        return _idempotent_replay(partner.id, idem_key, request_hash)
-    snapshot = {"class_name": body.class_name, "children": [c.model_dump() for c in body.children]}
-    sessions.put_snapshot(session_id, snapshot, settings.session_ttl_seconds)
-    response = {"session_id": session_id, "session_token": token, "url": f"{settings.allowed_origins[0]}/#/s/{token}",
-                "expires_at": expires_at.isoformat()}
-    if idem_key is not None:  # 같은 멱등키 재요청에 같은 응답을 주기 위해 세션 수명 동안만 보관
-        redis_call(redis_client().set, _idem_key(partner.id, idem_key), json.dumps(response), ex=settings.session_ttl_seconds)
+            db.flush()
+            # 스냅샷을 커밋 전에 쓴다: 커밋된 행에는 항상 스냅샷이 있다 (Redis 실패 → 롤백·503, 커밋 실패 → TTL로 소멸)
+            sessions.put_snapshot(session_id, snapshot, settings.session_ttl_seconds)
+    except IntegrityError:  # 잠금으로 막히지만 방어적으로: 같은 키의 행이 이미 있다
+        raise IdempotencyConflict() from None
     return response
 
 
-def _idem_key(partner_id: str, idem_key: str) -> str:
-    return f"idem:{partner_id}:{hashlib.sha256(idem_key.encode()).hexdigest()}"
-
-
-def _idempotent_replay(partner_id: str, idem_key: str | None, request_hash: bytes) -> JSONResponse:
-    """같은 멱등키: 본문이 같고 원래 응답이 남아 있으면 그대로, 아니면 409 (만료 뒤 조용히 새 세션을 만들지 않는다)."""
-    with transaction() as db:
-        stored = db.execute(
-            select(Session.request_hash).where(Session.partner_id == partner_id, Session.idempotency_key == idem_key)
-        ).scalar_one_or_none()
-    cached = redis_call(redis_client().get, _idem_key(partner_id, idem_key)) if stored == request_hash else None
-    if cached is None:
+def _idempotent_replay(db, partner_id: str, idem_key: str, request_hash: bytes) -> JSONResponse | None:
+    """같은 멱등키의 기존 행: 본문이 같으면 원래 응답을 그대로, 다르면 409. 행이 없으면 None (새로 만든다)."""
+    row = db.execute(
+        select(Session.request_hash, Session.idem_response_enc)
+        .where(Session.partner_id == partner_id, Session.idempotency_key == idem_key)
+    ).one_or_none()
+    if row is None:
+        return None
+    if row.request_hash != request_hash or row.idem_response_enc is None:
         raise IdempotencyConflict()
-    return JSONResponse(json.loads(cached), status_code=201)
+    return JSONResponse(json.loads(open_secret(row.idem_response_enc, _IDEM_AAD)), status_code=201)
 
 
 @partner_router.get("/sessions/{session_id}")
@@ -215,6 +227,17 @@ def _closed(partner: Partner, s: Session) -> SessionClosed:
     return SessionClosed(sessions.return_url(partner, s, result))
 
 
+def _not_moved(partner: Partner, s: Session, fallback: AppError) -> AppError:
+    """전송 전 전이 실패: 인증 뒤 만료됐으면 expired로 정리하고 410, 아니면 주어진 409 (R7 F4)."""
+    sessions.expire_if_due(s)
+    return _closed(partner, s) if s.state == "expired" else fallback
+
+
+def _complete_limits(s: Session) -> None:
+    rate_limit("complete_session", s.id, COMPLETE_PER_SESSION, get_settings().session_ttl_seconds)
+    rate_limit("complete_partner", s.partner_id, COMPLETE_PER_PARTNER, COMPLETE_PARTNER_WINDOW)
+
+
 @browser_router.get("/session")
 def get_session(s: SessionDep) -> dict:
     partner = _load_partner(s.partner_id)
@@ -223,7 +246,7 @@ def get_session(s: SessionDep) -> dict:
     if s.state in TERMINAL_STATES or partner.status != "active":
         raise _closed(partner, s)
     if s.state == "created" and not sessions.move(s.id, ("created",), "opened", opened_at=func.now()):
-        raise Conflict()  # 그 사이 취소·만료됨
+        raise _not_moved(partner, s, Conflict())  # 그 사이 취소·만료됨
     snapshot = sessions.get_snapshot(s.id)
     if snapshot is None:
         raise SessionGone()
@@ -236,6 +259,7 @@ def get_session(s: SessionDep) -> dict:
 
 @browser_router.post("/session/complete")
 async def complete(request: Request, s: SessionDep) -> dict:
+    await run_in_threadpool(_complete_limits, s)
     partner = await run_in_threadpool(_load_partner, s.partner_id)
     if s.state == "processing":
         raise SessionProcessing()
@@ -244,8 +268,11 @@ async def complete(request: Request, s: SessionDep) -> dict:
     if s.state != "opened":
         raise Conflict()  # 화면을 열지 않은 세션
     attempt = secrets.token_hex(8)
-    if not await run_in_threadpool(sessions.move, s.id, ("opened",), "processing", attempt_id=attempt):
-        raise SessionProcessing()  # 동시 완료: 선점한 요청 하나만 진행
+    # 처리 기한: 수신 30초 + 정규화 10초 + 콜백 20초보다 길게. 지나도 processing이면 결과 기록 실패로 보고 수렴시킨다 (F3)
+    deadline = datetime.now(UTC) + timedelta(seconds=SESSION_LOCK_SECONDS)
+    if not await run_in_threadpool(sessions.move, s.id, ("opened",), "processing", attempt_id=attempt,
+                                   processing_deadline=deadline):
+        raise await run_in_threadpool(_not_moved, partner, s, SessionProcessing())  # 동시 완료: 선점한 요청 하나만 진행
     reopen = True
     try:
         async with UploadSlot(s.id):
@@ -264,8 +291,15 @@ async def complete(request: Request, s: SessionDep) -> dict:
             result = await run_in_threadpool(_deliver_and_record, partner, s, attempt, meta, exposed, image)
     finally:
         if reopen:
-            await run_in_threadpool(sessions.move, s.id, ("processing",), "opened", attempt)
+            await run_in_threadpool(_reopen, s.id, attempt)
     return {"session_id": s.id, "result": result, "return_url": sessions.return_url(partner, s, result)}
+
+
+def _reopen(session_id: str, attempt: str, error_code: str | None = None) -> None:
+    """전송 전 확정 실패의 복귀. 만료됐으면 opened 대신 expired로 정리한다 (같은 attempt_id 조건)."""
+    if not sessions.move(session_id, ("processing",), "opened", attempt, error_code=error_code):
+        sessions.move(session_id, ("processing",), "expired", attempt)
+        sessions.drop_snapshot(session_id)
 
 
 def _deliver_and_record(partner: Partner, s: Session, attempt: str, meta: CompleteIn, exposed: list[str],
@@ -278,15 +312,23 @@ def _deliver_and_record(partner: Partner, s: Session, attempt: str, meta: Comple
                   "bytes": len(image.jpeg)},
         "completed_at": datetime.now(UTC).isoformat(),
     }
-    outcome = webhook.deliver(partner, s.id, payload, image.jpeg)
     try:
-        recorded = sessions.move(
-            s.id, ("processing",), outcome.result, attempt, mode=meta.mode, exposed_count=len(exposed),
-            full_review_confirmed=True, no_exposed_confirmed=meta.no_exposed_confirmed, rules_version=RULES_VERSION,
-            delivery_attempts=outcome.attempts, error_code=outcome.error_code, completed_at=func.now(),
-        )
-    except SQLAlchemyError:
-        recorded = False
+        outcome = webhook.deliver(partner.id, s.id, payload, image.jpeg)  # 전송 직전 제휴사 상태·비밀을 다시 읽는다 (F2)
+    except webhook.SecretUnavailable:  # 전송 전 확정 실패(운영 설정 문제): 다시 시도할 수 있게 복귀하고 503
+        log.error("signing key undecryptable session=%s", s.id)
+        _reopen(s.id, attempt, "SECRET_UNAVAILABLE")
+        raise Busy() from None
+    recorded = False
+    for _ in range(2):  # 전송 뒤 원장 갱신: 일시 장애면 한 번 더. 그래도 실패하면 processing_deadline 뒤 수렴한다 (F3)
+        try:
+            recorded = sessions.move(
+                s.id, ("processing",), outcome.result, attempt, mode=meta.mode, exposed_count=len(exposed),
+                full_review_confirmed=True, no_exposed_confirmed=meta.no_exposed_confirmed, rules_version=RULES_VERSION,
+                delivery_attempts=outcome.attempts, error_code=outcome.error_code, completed_at=func.now(),
+            )
+            break
+        except SQLAlchemyError:
+            continue
     sessions.drop_snapshot(s.id)
     if not recorded:  # 전송 뒤 원장 갱신 실패: 결과를 확정할 수 없다 (외부API설계 §3)
         log.error("ledger update failed session=%s result=%s", s.id, outcome.result)
@@ -299,9 +341,10 @@ def _deliver_and_record(partner: Partner, s: Session, attempt: str, meta: Comple
 def cancel(s: SessionDep) -> dict:
     partner = _load_partner(s.partner_id)
     if not sessions.move(s.id, ("created", "opened"), "cancelled", completed_at=func.now()):
+        sessions.expire_if_due(s)  # 인증 뒤 만료된 행은 expired로 정리 (응답은 409 유지)
         raise SessionProcessing() if s.state == "processing" else Conflict()
     sessions.drop_snapshot(s.id)
     return {"return_url": sessions.return_url(partner, s, "cancelled")}
 
 
-app = create_app("api", [partner_router, browser_router])
+app = create_app("api", [partner_router, browser_router], auth=(require_partner, require_session))
