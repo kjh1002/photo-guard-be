@@ -171,14 +171,23 @@ def class_consents(class_id: uuid.UUID, p: Auth) -> list[dict]:
     """담임 전용 학급 동의 현황 ("보여줄 아이 고르기")."""
     p.require_teacher(class_id)
     with transaction(p) as db:
+        # answered: 확인된 보호자 중 한 명이라도 동의 여부를 답했는지 ("아직 답이 없어요" 구분용)
+        answered = (
+            select(GuardianConsent.guardian_link_id)
+            .where(GuardianConsent.child_id == Child.id, GuardianConsent.purpose == PURPOSE_CLASS_SHARE)
+            .exists()
+        )
         rows = db.execute(
-            select(Child.id, Child.alias, ChildConsentState.effective, ChildConsentState.version)
+            select(Child.id, Child.alias, ChildConsentState.effective, ChildConsentState.version, answered.label("answered"))
             .join(ChildConsentState, (ChildConsentState.child_id == Child.id)
                   & (ChildConsentState.purpose == PURPOSE_CLASS_SHARE))
             .where(Child.class_id == class_id)
             .order_by(Child.created_at)
         ).all()
-    return [{"child_id": str(r.id), "alias": r.alias, "effective": r.effective, "version": r.version} for r in rows]
+    return [
+        {"child_id": str(r.id), "alias": r.alias, "effective": r.effective, "version": r.version, "answered": r.answered}
+        for r in rows
+    ]
 
 
 app = create_app("consent", [router])

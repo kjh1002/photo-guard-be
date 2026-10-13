@@ -171,7 +171,7 @@ def test_two_guardians_withdrawal_wins(api, world):
     assert _put(g2, a, True).json()["effective"] is True   # 전원 동의
     assert _put(g1, a, False).json()["effective"] is False  # 철회 우선
     status = {c["child_id"]: c for c in t.get(f"{C}/classes/{world['class_a']}").json()}
-    assert status[a]["effective"] is False and set(status[a]) == {"child_id", "alias", "effective", "version"}
+    assert status[a]["effective"] is False and set(status[a]) == {"child_id", "alias", "effective", "version", "answered"}
 
 
 def test_withdrawal_blocks_photo_and_notifies_teachers(api, world):
