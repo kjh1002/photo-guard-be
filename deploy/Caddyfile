@@ -6,6 +6,8 @@
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy no-referrer
+		# 검색엔진·봇 색인 금지 (robots.txt·메타태그와 함께 3중)
+		X-Robots-Tag "noindex, nofollow, noarchive, nosnippet"
 		-Server
 	}
 
