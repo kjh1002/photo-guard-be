@@ -39,6 +39,9 @@ if [ ! -f .env ]; then
 fi
 chmod 600 .env
 has SITE_ADDRESS || { echo "SITE_ADDRESS missing in .env" >&2; exit 1; }
+# 제휴사 데모(가상 알림장) 호스트: Caddy 두 번째 사이트. 정적 파일은 데모 레포 CI가 /opt/photoguard/demo/web/dist 에 놓는다.
+has DEMO_SITE_ADDRESS || setenv DEMO_SITE_ADDRESS "demo-$SITE"
+has DEMO_WEB_DIST || setenv DEMO_WEB_DIST /opt/photoguard/demo/web/dist
 for key in POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB REDIS_PASSWORD; do
     has "$key" || { echo "$key missing in .env" >&2; exit 1; }
 done

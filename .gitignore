@@ -4,3 +4,4 @@ __pycache__/
 .env
 .review/
 deploy/fe-dist/
+deploy/demo-dist/

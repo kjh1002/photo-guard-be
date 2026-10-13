@@ -26,3 +26,34 @@
 		file_server
 	}
 }
+
+# 제휴사 데모(가상 알림장): 별도 호스트명으로 정적 React + /api → demo-host(별도 compose 프로젝트, be_edge 망에 합류).
+# DEMO_SITE_ADDRESS가 비면 demo.localhost(내부 CA)로 두어 설정 검증·로컬 기동이 깨지지 않게 한다.
+{$DEMO_SITE_ADDRESS:demo.localhost} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		X-Robots-Tag "noindex, nofollow, noarchive, nosnippet"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy demo-host:8000
+	}
+
+	handle {
+		root * /srv/demo-web
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-cache"
+		# 게이트웨이 복귀 URL만 SPA 폴백 (그 외 경로는 파일이 없으면 404)
+		handle /photoguard/return {
+			try_files {path} /index.html
+		}
+		file_server
+	}
+}

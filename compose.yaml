@@ -75,17 +75,22 @@ services:
     pids_limit: 128
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS}
+      DEMO_SITE_ADDRESS: ${DEMO_SITE_ADDRESS:-demo.localhost}  # 제휴사 데모 호스트명 (Caddy는 빈 값에 기본값을 적용하지 않으므로 여기서 채운다)
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - ./deploy:/etc/caddy:ro
       - ${FE_DIST:-./deploy/fe-dist}:/srv/fe:ro
+      - ${DEMO_WEB_DIST:-./deploy/demo-dist}:/srv/demo-web:ro
       - caddy_data:/data
       - caddy_config:/config
     networks: [edge]
     depends_on: [nginx]
 
 networks:
+  # 이름을 고정한다(be_edge): 제휴사 데모 등 다른 compose 프로젝트가 `networks: {be_edge: {external: true}}`로 합류한다.
+  # (bridge 망은 attachable 옵션 없이도 합류 가능. 망 설정을 바꾸면 compose가 망을 재생성하므로 바꾸지 않는다.)
   edge:
+    name: be_edge
     ipam:
       config: [{subnet: 172.30.250.0/24}]
 
