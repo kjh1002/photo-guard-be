@@ -112,6 +112,27 @@ services:
       edge:
         ipv4_address: 172.30.250.10  # 서비스가 프록시 헤더를 신뢰하는 유일한 주소
 
+  # 운영(prod 프로필)에서만: TLS 종단 + 프론트엔드 정적 파일 + /api 프록시. 로컬 개발은 nginx(:8080)만 쓴다.
+  caddy:
+    image: caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
+    profiles: [prod]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 128
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${FE_DIST:-./deploy/fe-dist}:/srv/fe:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    depends_on: [nginx]
+
 networks:
   edge:
     ipam:
@@ -120,3 +141,5 @@ networks:
 volumes:
   pgdata:
   objects:
+  caddy_data:
+  caddy_config:

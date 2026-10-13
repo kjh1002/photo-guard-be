@@ -1,0 +1,26 @@
+# 엣지: TLS 종단(Let's Encrypt 자동 발급, SITE_ADDRESS가 localhost면 내부 CA), 정적 프론트엔드, /api → nginx
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	handle /api/* {
+		# 클라이언트 IP·프로토콜은 Caddy가 X-Forwarded-For/Proto로 전달하고 nginx(real_ip)가 신뢰한다
+		reverse_proxy nginx:8080
+	}
+
+	handle {
+		root * /srv/fe
+		# 프론트엔드 CSP: 자체 오리진만. wasm(얼굴 탐지)·blob(이미지 미리보기)·인라인 스타일(편집기 shadow DOM) 허용
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		@assets path /assets/* /mediapipe/* /models/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-cache"
+		file_server
+	}
+}

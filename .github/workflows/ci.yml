@@ -1,0 +1,56 @@
+# 점검(시험·SAST·의존성) → main push면 서버 배포
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m venv .venv && .venv/bin/pip install -q -r requirements-dev.txt
+      - name: Start PostgreSQL·Redis (compose와 동일 구성)
+        run: |
+          ./scripts/gen-env.sh
+          docker compose up -d postgres redis
+          for i in $(seq 1 30); do docker compose exec -T postgres pg_isready -q && break; sleep 1; done
+      - name: Create test DB and migrate
+        run: |
+          set -a; . ./.env; set +a
+          docker compose exec -T postgres psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE DATABASE photoguard_t1"
+          PG_ADMIN_URL="postgresql+psycopg://$POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:5432/photoguard_t1" .venv/bin/python -m app.cli migrate
+      - name: Checks (pytest, bandit, semgrep, pip-audit)
+        run: ./scripts/check.sh
+
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy-be
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: SSH key
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "${{ vars.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Sync source
+        run: |
+          rsync -az --delete \
+            --exclude .git --exclude .env --exclude .venv --exclude docs --exclude .review --exclude tests \
+            -e "ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes" \
+            ./ "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}:/opt/photoguard/be/"
+      - name: Deploy
+        run: |
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}" \
+            "sh /opt/photoguard/be/scripts/deploy.sh '${{ vars.DEPLOY_SITE }}'"

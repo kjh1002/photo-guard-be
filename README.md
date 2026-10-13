@@ -25,6 +25,12 @@ docker compose up -d --build              # nginx(:8080) + 서비스 6개
 ```
 시험은 매번 테이블을 비우므로 `PG_TEST_DB=photoguard_tN`(시험 전용 DB)을 반드시 지정합니다.
 
+## 배포 (CI/CD)
+- GitHub Actions `.github/workflows/ci.yml`: push·PR마다 `scripts/check.sh`(pytest·bandit·semgrep·pip-audit). `main` push면 서버(`/opt/photoguard/be`)로 rsync 후 `scripts/deploy.sh` 실행.
+- 서버 구성: `docker compose --profile prod` = Caddy(TLS 자동 발급, 프론트 정적 파일, `/api` 프록시) + nginx + 서비스 6개 + PostgreSQL + Redis.
+- 서버 `.env`는 최초 배포 때 `gen-env.sh`로 생성되고 이후 보존된다. 레포 Secrets/Variables: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SITE`, `DEPLOY_KNOWN_HOSTS`.
+- 로컬에서 운영 구성 확인: `SITE_ADDRESS=localhost FE_DIST=../photo-guard-fe/dist docker compose --profile prod up -d` → https://localhost (내부 CA).
+
 ## 제출
 소스 제출은 `git archive --format=zip HEAD > photo-guard-be.zip` 으로만 만듭니다. (`.env`, `.venv`, `.review` 등 비밀·로컬 파일 제외)
 
