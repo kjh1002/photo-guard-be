@@ -22,7 +22,9 @@ jobs:
         run: |
           ./scripts/gen-env.sh
           docker compose up -d postgres redis
-          for i in $(seq 1 30); do docker compose exec -T postgres pg_isready -q && break; sleep 1; done
+          # 소켓 검사는 초기화용 임시 서버에도 성공한다 → 최종 서버만 듣는 TCP로 확인
+          for i in $(seq 1 60); do docker compose exec -T postgres pg_isready -h 127.0.0.1 -q && break; sleep 1; done
+          sleep 2
       - name: Create test DB and migrate
         run: |
           set -a; . ./.env; set +a
