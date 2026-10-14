@@ -22,7 +22,9 @@
 		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		@assets path /assets/* /mediapipe/* /models/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
-		header /index.html Cache-Control "no-cache"
+		# "/"로 들어와도 index.html은 매번 재검증 → 배포 후 묵은 번들이 남지 않게
+		@html path / /index.html
+		header @html Cache-Control "no-cache"
 		file_server
 	}
 }
@@ -49,7 +51,9 @@
 		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
-		header /index.html Cache-Control "no-cache"
+		# "/"로 들어와도 index.html은 매번 재검증 → 배포 후 묵은 번들이 남지 않게
+		@html path / /index.html
+		header @html Cache-Control "no-cache"
 		# 게이트웨이 복귀 URL만 SPA 폴백 (그 외 경로는 파일이 없으면 404)
 		handle /photoguard/return {
 			try_files {path} /index.html
