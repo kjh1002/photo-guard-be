@@ -1,6 +1,6 @@
 #!/bin/sh
 # 서버에서 실행되는 배포 스크립트 (GitHub Actions가 rsync 후 호출).
-#   deploy.sh <site-address>      예) deploy.sh 203-0-113-38.sslip.io
+#   deploy.sh <site-address>      예) deploy.sh photo-guard.cloud
 # - 최초 실행 시 .env를 무작위 비밀로 생성하고 사이트 주소를 넣는다. 이후에는 값이 없는 키만 보강한다.
 # - .env는 compose가 직접 읽는다. 이 셸에서 source 하지 않는다 (따옴표가 벗겨져 JSON 값이 깨진다).
 # - 비밀 보호(R7 F9): 처음부터 umask 077, .env 수정은 같은 디렉터리의 mktemp + mv(원자 교체), 빈 값(KEY=)은 없음으로 본다.
