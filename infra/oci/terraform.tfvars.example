@@ -1,0 +1,22 @@
+# ~/.oci/config의 인증정보를 사용합니다. 실제 .tfvars/개인키는 Git에 올리지 않습니다.
+oci_profile      = "DEFAULT"
+region           = "ap-osaka-1"
+tenancy_ocid     = "ocid1.tenancy.oc1..REPLACE"
+compartment_ocid = "ocid1.compartment.oc1..REPLACE"
+name             = "photoguard"
+ssh_public_key_path = "~/.ssh/photoguard.pub"
+admin_cidrs         = ["203.0.113.10/32"] # 실제 운영자/CI egress IP로 교체
+api_hostname        = "api.example.com"
+allowed_origins     = ["https://app.example.com"]
+tls_certificate_path = "~/.oci/photoguard-origin.pem"
+tls_private_key_path = "~/.oci/photoguard-origin.key"
+# tls_ca_certificate_path = "~/.oci/cloudflare-origin-ca.pem"
+# image_ocid = "ocid1.image.oc1.ap-osaka-1..." # 첫 배포 출력값으로 고정
+
+# 최신 단일 API에서는 사용하지 않는 리소스: 기본 미생성
+# enable_object_storage = true
+# enable_queue = true
+# enable_email = true
+# email_domain = "example.com"
+# email_sender = "noreply@example.com"
+# alarm_topic_ocid = "ocid1.onstopic.oc1.ap-osaka-1..."

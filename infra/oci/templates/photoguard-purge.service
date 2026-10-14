@@ -1,0 +1,12 @@
+[Unit]
+Description=PhotoGuard expired session retention cleanup
+After=docker.service
+Requires=docker.service
+ConditionPathExists=/opt/photoguard/release.env
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/photoguard
+EnvironmentFile=/opt/photoguard/release.env
+ExecStart=/usr/bin/docker run --rm --network host --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --env-file /opt/photoguard/.env ${APP_IMAGE} python -m app.cli purge-sessions
+TimeoutStartSec=300

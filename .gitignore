@@ -5,3 +5,15 @@ __pycache__/
 .review/
 deploy/fe-dist/
 deploy/demo-dist/
+
+# Terraform / OCI deployment credentials and local artifacts
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+infra/oci/deployment.json
+infra/oci/.sessions/
+infra/oci/artifacts/
+crash.log

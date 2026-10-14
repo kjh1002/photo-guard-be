@@ -1,0 +1,34 @@
+name: photoguard
+services:
+  api:
+    image: ${APP_IMAGE:?deploy script must provide APP_IMAGE}
+    restart: unless-stopped
+    env_file: .env
+    read_only: true
+    tmpfs: [/tmp:size=256m,mode=1777]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    pids_limit: 128
+    command: [uvicorn, app.services.api:app, --host, 0.0.0.0, --port, '8000', --no-server-header, --no-access-log, --proxy-headers, --forwarded-allow-ips, '172.30.250.10']
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks: [edge]
+  nginx:
+    image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    restart: unless-stopped
+    command: [nginx, -c, /etc/photoguard/nginx.conf, -g, 'daemon off;']
+    volumes: [./nginx.conf:/etc/photoguard/nginx.conf:ro, ./fe:/srv/fe:ro]
+    ports: ['${PRIVATE_IP}:8080:8080']
+    depends_on:
+      api: {condition: service_healthy}
+    networks:
+      edge: {ipv4_address: 172.30.250.10}
+    logging: {driver: json-file, options: {max-size: 10m, max-file: '3'}}
+networks:
+  edge:
+    ipam:
+      config: [{subnet: 172.30.250.0/24}]

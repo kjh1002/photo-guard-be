@@ -1,0 +1,33 @@
+name: photoguard
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+    restart: unless-stopped
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD}
+    entrypoint: [/bin/sh, /opt/replica.sh]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./replica.sh:/opt/replica.sh:ro
+    ports: ['${PRIVATE_IP}:5432:5432', '127.0.0.1:5432:5432']
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U photoguard_admin -d photoguard']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    logging: {driver: json-file, options: {max-size: 10m, max-file: '3'}}
+  redis:
+    image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+    restart: unless-stopped
+    environment: {REDIS_PASSWORD: '${REDIS_PASSWORD}'}
+    command: [/bin/sh, -ec, 'exec redis-server --requirepass "$$REDIS_PASSWORD" --masterauth "$$REDIS_PASSWORD" --replicaof 10.42.20.11 6379 --save "" --appendonly no --repl-diskless-load on-empty-db --maxmemory 512mb --maxmemory-policy noeviction']
+    ports: ['${PRIVATE_IP}:6379:6379']
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging: {driver: json-file, options: {max-size: 10m, max-file: '3'}}
+volumes:
+  pgdata:

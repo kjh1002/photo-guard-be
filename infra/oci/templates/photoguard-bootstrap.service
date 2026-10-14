@@ -1,0 +1,17 @@
+[Unit]
+Description=PhotoGuard first boot (retry until IAM/Vault/network ready)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/opt/photoguard/bootstrap.sh
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=900
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

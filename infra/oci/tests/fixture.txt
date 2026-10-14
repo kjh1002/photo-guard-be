@@ -1,0 +1,1 @@
+Mock-only fixture: no private key or deployable certificate. Never use for apply.
