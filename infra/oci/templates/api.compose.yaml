@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     env_file: .env
     read_only: true
-    tmpfs: [/tmp:size=256m,mode=1777]
+    tmpfs: ['/tmp:size=256m,mode=1777'] # 따옴표 필수: YAML 흐름 시퀀스는 쉼표로 항목을 나눈다
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 2g
