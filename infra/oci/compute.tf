@@ -16,8 +16,8 @@ resource "oci_core_instance" "node" {
   fault_domain        = each.value.fd
   shape               = "VM.Standard.A1.Flex"
   shape_config {
-    ocpus         = each.value.ocpus
-    memory_in_gbs = each.value.memory
+    ocpus         = 1
+    memory_in_gbs = 6
   }
   source_details {
     source_type             = "image"

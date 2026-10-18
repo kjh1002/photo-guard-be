@@ -50,15 +50,6 @@ variable "tls_ca_certificate_path" {
   type        = string
   default     = null
 }
-variable "topology" {
-  description = "ha: backend×2 + primary/standby (1 OCPU/6 GB ×4). free: backend×2 (1/6) + db1 (2/12) = 4 OCPU/24 GB·150 GB — PAYG 테넌시 A1 무료분 안, 데모 호스트 자리 남김. demo: backend1 + db1 (2/12 ×2)."
-  type        = string
-  default     = "ha"
-  validation {
-    condition     = contains(["ha", "free", "demo"], var.topology)
-    error_message = "topology는 ha, free, demo 중 하나."
-  }
-}
 variable "image_ocid" {
   description = "null이면 Ubuntu 24.04 ARM64 최신 호환 이미지 조회. 운영에서는 첫 배포의 OCID로 고정 권장."
   type        = string
