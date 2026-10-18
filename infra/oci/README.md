@@ -6,7 +6,7 @@
 
 - 도메인 **`photo-guard.cloud`**(가비아 등록, Cloudflare DNS). 사진지킴이 화면 + API = `https://photo-guard.cloud` (같은 오리진이어야 한다 — 세션 URL이 `ALLOWED_ORIGINS[0]/#/s/…`, 화면은 `/api`를 상대경로로 호출). 제휴사 데모(가상 알림장)는 **기존 VM에 그대로** 두고 `demo.photo-guard.cloud`(DNS only)로 연결한다 — 이야기상으로도 "다른 회사 서버"다.
 - 화면 정적 파일은 api 노드의 nginx가 `/opt/photoguard/fe`(→ `/srv/fe`)에서 서빙한다. `deploy.sh`에 `FE_DIST=<photo-guard-fe/dist>`를 주면 이미지와 함께 올린다. 캐시·CSP·X-Robots-Tag는 기존 Caddyfile과 같은 값.
-- **`topology` 변수**: `ha`(기본, 4대 = 4 OCPU/24 GB) / `demo`(backend1 + db1, 2 OCPU/12 GB). Always Free 한도는 테넌시 합계 4/24이고 기존 VM이 2/12를 쓰므로 **`terraform.tfvars`는 `demo`**로 둔다. `demo`→`ha` 확장은 노드 추가라 안전하지만, `ha`→`demo` 축소는 `prevent_destroy`에 막힌다(의도).
+- **`topology` 변수**: `ha`(기본, 4대 = 4 OCPU/24 GB) / `demo`(backend1 + db1, 2 OCPU/12 GB). **A1 Always Free는 테넌시당 월 1,500 OCPU·h / 9,000 GB·h = 상시 2 OCPU/12 GB뿐**(2026-10-18 공식 문서 확인, R10). 기존 VM(2/12)이 이미 전부 쓰고 있으므로 새 노드는 기존 VM을 없애야 무료다. `terraform.tfvars`는 `demo`. `demo`→`ha` 확장은 노드 추가라 안전하지만, `ha`→`demo` 축소는 `prevent_destroy`에 막힌다(의도).
 - 비밀(pepper·`SECRETS_KEY`)이 Vault에서 새로 나므로 **기존 `pk_…` 제휴사 키는 전부 무효** → 배포 후 db1에서 `create-partner`로 재발급하고 알림장 서버 `.env`를 바꾼다. 세션 원장은 보존기간 있는 임시 데이터라 이전하지 않는다.
 - 배포는 당분간 노트북에서 수동(Bastion이 `admin_cidrs` 고정 IP만 허용). GitHub Actions의 기존 서버 배포 job은 전환 시점에 끈다.
 
@@ -35,7 +35,7 @@ flowchart LR
 - LB 오류 로그 30일. `alarm_topic_ocid` 지정 시 노드 CPU 알람. 앱 로그는 로컬 Docker 로그다. OCI Audit는 기존 서비스 정책을 따르며, Cloud Guard 테넌시 전역 설정은 건드리지 않는다.
 - Object Storage / Queue(DLQ 포함) / Email Delivery는 기본 미생성. 활성화해도 현재 앱에 저장·큐·메일 기능이 자동으로 추가되는 것은 아니다.
 
-**4 OCPU / 24 GB, 200 GB, 10 Mbps는 이 구성의 자원 총량이다.** 기존 자원까지 포함한 테넌시 한도, 홈 리전, 무료 적용 여부와 선택 서비스 비용은 본인 OCI 콘솔에서 확인한다. A1 재고 부족 시 생성이 실패할 수 있다. 이 코드는 무료 과금 상한을 보장하지 않는다.
+**4 OCPU / 24 GB, 200 GB, 10 Mbps는 `ha` 구성의 자원 총량이다(A1 무료 한도 2 OCPU/12 GB를 넘는다).** 기존 자원까지 포함한 테넌시 한도, 홈 리전, 무료 적용 여부와 선택 서비스 비용은 본인 OCI 콘솔에서 확인한다. A1 재고 부족 시 생성이 실패할 수 있다. 이 코드는 무료 과금 상한을 보장하지 않는다.
 
 ## 1. 인증·입력 준비
 

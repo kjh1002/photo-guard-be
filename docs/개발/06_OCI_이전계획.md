@@ -20,7 +20,7 @@
 1. **도메인·Cloudflare.** IaC는 Cloudflare가 앞에 있다고 가정한다(443은 Cloudflare IP 대역만, `CF-Connecting-IP`로 실제 IP, Origin CA 인증서). sslip.io로는 못 간다 — LB에 올릴 인증서를 sslip.io 이름으로 받을 수 없다(Let's Encrypt가 sslip.io를 발급 차단).
    - **권장:** 회사 도메인 서브도메인 1개 (예 `photoguard.node-corp.com`)를 Cloudflare 무료 플랜에 올린다. 사진지킴이 화면+API가 같은 호스트, 가상 알림장은 `demo.photoguard.node-corp.com`.
    - 대안(Cloudflare 없이): `origin_ingress_cidrs=["0.0.0.0/0"]`, nginx `real_ip_header X-Forwarded-For`, 인증서는 certbot DNS-01로 받아 LB에 수동 등록(90일마다). 가능하지만 운영 부담이 늘어 비권장.
-2. **무료 한도.** A1 Always Free는 테넌시 합계 **4 OCPU / 24 GB**. 현재 VM이 이미 2/12를 쓰므로 IaC 4대(4/24)를 그대로 만들면 **6/36 → 생성 실패 또는 과금**. 선택지:
+2. **무료 한도.** (2026-10-18 정정, R10) A1 Always Free는 테넌시당 **월 1,500 OCPU·h / 9,000 GB·h = 상시 2 OCPU / 12 GB**(공식 문서: "All tenancies get the first 1,500 OCPU hours and 9,000 GB hours per month"). 현재 VM(2/12)이 **이미 한도 전부**를 쓰고 있어 어떤 노드를 추가해도 Free Tier 계정이면 생성 거부, PAYG면 과금(체험 크레딧이 남은 동안만 0원). 0원을 유지하려면 **새 2대(backend1+db1)가 기존 VM을 대체**해야 하고, 가상 알림장은 A1 밖(Always Free AMD `VM.Standard.E2.1.Micro` 2대 중 1대)으로 옮긴다. 아래 선택지는 정정 전 기준:
    - **A. 2대 토폴로지(권장, 대회용):** backend1 + db1만(2/12) + 현재 VM(2/12)에 가상 알림장만 남김 = 4/24. standby·2번째 backend는 포기(README의 HA 서술은 "확장 시"로 고침). IaC에 `topology = "demo"|"ha"` 변수 추가(compute.tf `local.nodes` 필터, test 1건 보강).
    - B. 4대 그대로 + 현재 VM 삭제: 가상 알림장이 갈 곳이 없어져 LB 호스트 라우팅·demo 전용 compose를 IaC에 추가해야 함(작업 큼).
    - C. 유료 허용: 그대로 apply. 한도 상향 신청 필요할 수 있음.
