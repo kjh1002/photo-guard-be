@@ -51,12 +51,12 @@ variable "tls_ca_certificate_path" {
   default     = null
 }
 variable "topology" {
-  description = "ha: backend×2 + primary/standby (4 OCPU/24 GB). demo: backend1 + db1 (2 OCPU/12 GB) — Always Free 한도 안에서 기존 VM과 공존."
+  description = "ha: backend×2 + primary/standby (1 OCPU/6 GB ×4). free: backend×2 (1/6) + db1 (2/12) = 4 OCPU/24 GB·150 GB — PAYG 테넌시 A1 무료분 안, 데모 호스트 자리 남김. demo: backend1 + db1 (2/12 ×2)."
   type        = string
   default     = "ha"
   validation {
-    condition     = contains(["ha", "demo"], var.topology)
-    error_message = "topology는 ha 또는 demo."
+    condition     = contains(["ha", "free", "demo"], var.topology)
+    error_message = "topology는 ha, free, demo 중 하나."
   }
 }
 variable "image_ocid" {

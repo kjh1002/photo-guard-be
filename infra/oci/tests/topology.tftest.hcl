@@ -40,12 +40,36 @@ run "demo_topology" {
   command = plan
   variables { topology = "demo" }
   assert {
-    condition     = keys(oci_core_instance.node) == ["backend1", "db1"] && sum([for n in oci_core_instance.node : n.shape_config[0].ocpus]) == 2
-    error_message = "demo 토폴로지는 backend1 + db1, 2 OCPU."
+    condition     = keys(oci_core_instance.node) == ["backend1", "db1"] && sum([for n in oci_core_instance.node : n.shape_config[0].ocpus]) == 4 && sum([for n in oci_core_instance.node : n.shape_config[0].memory_in_gbs]) == 24
+    error_message = "demo 토폴로지는 backend1 + db1 (2/12 ×2) = 4 OCPU/24 GB."
   }
   assert {
     condition     = keys(oci_vault_secret.node) == ["api", "primary"] && keys(oci_identity_dynamic_group.node) == ["api", "primary"] && length(oci_load_balancer_backend.api) == 1
     error_message = "없는 역할(standby)의 secret·dynamic group·LB backend를 만들지 않는다."
+  }
+}
+run "free_topology_with_demo_host" {
+  command = plan
+  variables {
+    topology         = "free"
+    enable_demo_host = true
+    demo_image_ocid  = "ocid1.image.mock-amd"
+  }
+  assert {
+    condition     = keys(oci_core_instance.node) == ["backend1", "backend2", "db1"] && sum([for n in oci_core_instance.node : n.shape_config[0].ocpus]) == 4 && sum([for n in oci_core_instance.node : n.shape_config[0].memory_in_gbs]) == 24 && sum([for n in oci_core_instance.node : n.source_details[0].boot_volume_size_in_gbs]) == 150
+    error_message = "free 토폴로지는 backend×2 + db1 = 4 OCPU/24 GB, 부트 150 GB (PAYG A1 무료분·볼륨 200 GB 안)."
+  }
+  assert {
+    condition     = length(oci_load_balancer_backend.api) == 2 && keys(oci_vault_secret.node) == ["api", "primary"]
+    error_message = "LB backend 2개, standby 역할 자원 없음."
+  }
+  assert {
+    condition     = length(oci_core_instance.demo_host) == 1 && oci_core_instance.demo_host[0].shape == "VM.Standard.E2.1.Micro" && tostring(oci_core_instance.demo_host[0].create_vnic_details[0].assign_public_ip) == "true"
+    error_message = "데모 호스트는 Always Free Micro, 공인 IP."
+  }
+  assert {
+    condition     = length(oci_core_network_security_group.demo) == 1 && length(oci_core_network_security_group_security_rule.demo_in) == 3
+    error_message = "데모 호스트는 자기 NSG(22/80/443)만 쓴다."
   }
 }
 run "default_topology" {

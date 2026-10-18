@@ -6,7 +6,15 @@ locals {
     db1      = { role = "primary", ip = "10.42.20.11", subnet = "data", fd = "FAULT-DOMAIN-1" }
     db2      = { role = "standby", ip = "10.42.20.12", subnet = "data", fd = "FAULT-DOMAIN-2" }
   }
-  nodes = { for k, v in local.all_nodes : k => v if var.topology == "ha" || contains(["backend1", "db1"], k) }
+  # 토폴로지별 노드와 [OCPU, GB]. free = 유료(PAYG) 테넌시의 A1 무료분(월 3,000 OCPU·h/18,000 GB·h = 상시 4/24) 안에서
+  # backend 2대 + db1, 부트볼륨 150 GB (무료 200 GB 중 나머지는 데모 호스트 몫). ha 는 4/24 이지만 볼륨 200 GB 로 데모 호스트 자리가 없다.
+  topologies = {
+    ha   = { backend1 = [1, 6], backend2 = [1, 6], db1 = [1, 6], db2 = [1, 6] }
+    free = { backend1 = [1, 6], backend2 = [1, 6], db1 = [2, 12] }
+    demo = { backend1 = [2, 12], db1 = [2, 12] }
+  }
+  nodes = { for k, v in local.all_nodes : k => merge(v, { ocpus = local.topologies[var.topology][k][0], memory = local.topologies[var.topology][k][1] })
+  if contains(keys(local.topologies[var.topology]), k) }
   roles = toset(distinct([for n in local.nodes : n.role]))
 }
 resource "oci_core_vcn" "main" {
