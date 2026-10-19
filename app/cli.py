@@ -15,6 +15,7 @@
 """
 
 import argparse
+import ipaddress
 import logging
 import os
 import re
@@ -131,6 +132,7 @@ def create_partner(args, emit: bool = True) -> tuple[str, str, str]:
         check_url(args.callback, args.env, resolve_host=True)  # live: https·443·공인 주소만 (DNS까지 확인)
     except (CallbackUrlError, OSError) as exc:  # OSError: 해석 실패
         sys.exit(f"invalid url: {type(exc).__name__}")
+    cidrs = _cidrs(getattr(args, "allow_ip", None) or [])
     partner_id = "cp_" + secrets.token_hex(4)
     api_key = _new_api_key(partner_id, args.env)
     webhook_secret = "whsec_" + secrets.token_urlsafe(32)
@@ -138,10 +140,30 @@ def create_partner(args, emit: bool = True) -> tuple[str, str, str]:
         db.add(Partner(
             id=partner_id, name=args.name, env=args.env, api_key_hash=partner_key_hash(api_key),
             webhook_secret_enc=seal_secret(webhook_secret), callback_url=args.callback, return_url=args.return_url,
+            allowed_cidrs=cidrs,
         ))
     if emit:
         _issue(partner_id=partner_id, api_key=api_key, webhook_secret=webhook_secret)
     return partner_id, api_key, webhook_secret
+
+
+def _cidrs(values: list[str]) -> str | None:
+    """CLI 입력을 정규화한 쉼표 구분 CIDR로. 빈 목록이면 None(제한 없음). 잘못된 값은 중단."""
+    try:
+        nets = [ipaddress.ip_network(v, strict=False) for v in values]
+    except ValueError as exc:
+        sys.exit(f"invalid cidr: {exc}")
+    joined = ",".join(str(n) for n in nets) or None
+    if joined and len(joined) > 512:
+        sys.exit("too many cidrs")
+    return joined
+
+
+def set_partner_ips(args) -> None:
+    """제휴사 서버 IP 허용목록 교체. 인자가 없으면 제한 해제."""
+    with _session() as db, db.begin():
+        _require_partner(db, args.partner_id).allowed_cidrs = _cidrs(args.cidrs)
+    log.info("allowed cidrs updated")
 
 
 def rotate_partner_key(args) -> str:
@@ -198,12 +220,17 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--env", required=True, choices=("test", "live"))
     p.add_argument("--callback", required=True)
     p.add_argument("--return", dest="return_url", required=True)
+    p.add_argument("--allow-ip", action="append", metavar="CIDR", help="제휴사 서버 IP/CIDR (반복 가능). 생략하면 제한 없음")
     p.set_defaults(fn=create_partner)
     for name, fn in (("rotate-partner-key", rotate_partner_key), ("revoke-partner-key", revoke_partner_key),
                      ("rotate-webhook-secret", rotate_webhook_secret), ("suspend-partner", suspend_partner)):
         p = sub.add_parser(name)
         p.add_argument("partner_id", type=_partner_id)
         p.set_defaults(fn=fn)
+    p = sub.add_parser("set-partner-ips", help="제휴사 서버 IP 허용목록 교체 (인자 없음 = 제한 해제)")
+    p.set_defaults(fn=set_partner_ips)
+    p.add_argument("partner_id", type=_partner_id)
+    p.add_argument("cidrs", nargs="*", metavar="CIDR")
     sub.add_parser("purge-sessions").set_defaults(fn=purge_sessions)
     p = sub.add_parser("drop-legacy-schemas")
     p.add_argument("--yes", action="store_true", help="백업을 확인했고 구 스키마·역할을 지운다")

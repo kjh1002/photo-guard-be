@@ -250,3 +250,24 @@ def test_multipart_limit_only_on_complete_path(partner):
     # 10MiB 초과 파일(본문 11MiB 이내)은 413, 메타 필드만 붙은 정상 크기는 통과한다
     assert complete(token, ["k-1"], data=jpeg() + b"\0" * (10 * 1024 * 1024)).status_code == 413
     assert RETURN_URL.startswith("https://")
+
+
+def test_partner_ip_allowlist(partner):
+    """허용목록이 있으면 등록된 서버 IP에서만 키가 통한다. 목록이 비면 제한 없음, 해제하면 다시 통과."""
+    from types import SimpleNamespace
+
+    from app import cli
+    from tests.conftest import ORIGIN
+
+    def call(ip: str):
+        c = TestClient(api.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, client=(ip, 40000))
+        return c.get(f"/api/v1/sessions/s_{'0' * 16}", headers={"Authorization": f"Bearer {partner['key']}"}).status_code
+
+    assert call("203.0.113.5") == 404  # 허용목록 없음 → 인증 통과(세션만 없음)
+    cli.set_partner_ips(SimpleNamespace(partner_id=partner["id"], cidrs=["203.0.113.0/24", "2001:db8::/32"]))
+    assert call("203.0.113.5") == 404 and call("2001:db8::1") == 404
+    assert call("198.51.100.7") == 401  # 목록 밖
+    cli.set_partner_ips(SimpleNamespace(partner_id=partner["id"], cidrs=[]))  # 해제
+    assert call("198.51.100.7") == 404
+    with pytest.raises(SystemExit):
+        cli.set_partner_ips(SimpleNamespace(partner_id=partner["id"], cidrs=["not-an-ip"]))

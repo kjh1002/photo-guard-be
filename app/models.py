@@ -40,6 +40,8 @@ class Partner(Base):
     webhook_secret_enc: Mapped[bytes] = mapped_column(LargeBinary(128))
     callback_url: Mapped[str] = mapped_column(String(512))
     return_url: Mapped[str] = mapped_column(String(512))
+    # 제휴사 서버 IP 허용목록 (쉼표로 구분한 CIDR). NULL/빈 값 = 제한 없음 (등록 직후 IP를 아직 모를 때)
+    allowed_cidrs: Mapped[str | None] = mapped_column(String(512))
     created_at: Mapped[datetime] = _now()
 
 

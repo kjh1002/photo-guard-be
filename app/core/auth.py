@@ -5,6 +5,7 @@
 """
 
 import hmac
+import ipaddress
 import re
 from datetime import UTC, datetime
 from typing import Annotated
@@ -37,8 +38,19 @@ def _key_matches(partner: Partner, digest: bytes) -> bool:
     )
 
 
+def ip_allowed(ip: str, cidrs: str | None) -> bool:
+    """제휴사 허용목록(쉼표 구분 CIDR) 검사. 목록이 비면 제한 없음. 접속 주소가 IP가 아니면 거부."""
+    if not cidrs:
+        return True
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(addr in ipaddress.ip_network(c.strip(), strict=False) for c in cidrs.split(",") if c.strip())
+
+
 def require_partner(request: Request) -> Partner:
-    """`Authorization: Bearer pk_…` → partner_id로 조회, HMAC 비교, 활성 상태 확인."""
+    """`Authorization: Bearer pk_…` → partner_id로 조회, HMAC 비교, 활성 상태, 서버 IP 허용목록 확인."""
     rate_limit("auth", client_ip(request), PARTNER_AUTH_PER_MINUTE, 60)
     header = request.headers.get("authorization", "")
     match = _API_KEY.fullmatch(header.removeprefix("Bearer ")) if header.startswith("Bearer ") else None
@@ -50,6 +62,9 @@ def require_partner(request: Request) -> Partner:
         partner = db.get(Partner, match.group(2))
     if partner is None or partner.env != match.group(1) or partner.status != "active" or not _key_matches(partner, digest):
         security_event("partner_rejected")
+        raise Unauthenticated()
+    if not ip_allowed(client_ip(request), partner.allowed_cidrs):  # 키가 새어도 등록된 서버 밖에서는 못 쓴다
+        security_event("partner_ip_rejected", partner=partner.id)
         raise Unauthenticated()
     return partner
 

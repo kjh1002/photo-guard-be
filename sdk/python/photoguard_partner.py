@@ -1,0 +1,132 @@
+"""우리반 사진지킴이 제휴사 SDK (표준 라이브러리만 사용, 파일 하나).
+
+등록 때 받은 네 값만 있으면 된다 — 환경변수 PHOTOGUARD_API_BASE, PHOTOGUARD_PARTNER_ID, PHOTOGUARD_API_KEY, PHOTOGUARD_WEBHOOK_SECRET.
+
+    pg = PhotoGuard.from_env()
+    created = pg.create_session(class_name="해님반", modes=["group"], state=my_nonce,
+                                children=[{"id": "7", "name": "하늘", "consent": "granted"}])
+    # → {"session_id": "s_…", "url": "https://photo-guard.cloud/#/s/st_…"}  (교사 브라우저를 url로 보낸다: 팝업 권장)
+    payload = pg.verify_callback(request_headers, payload_bytes, photo_bytes)   # 콜백 수신 시 (연동가이드 §4 (1)~(5))
+    state = pg.session_state(session_id)                                          # 상태 조회 (§5)
+
+세션마다 고유한 state(nonce)를 만들어 보관하고, 콜백의 payload["state"]와 대조하는 것은 제휴사 몫이다.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+TIMESTAMP_WINDOW = 300  # 콜백 타임스탬프 허용 오차(초)
+TIMEOUT = 10.0
+
+
+class GatewayError(Exception):
+    """게이트웨이 호출 실패 (연결 불가, 비정상 응답). status는 HTTP 상태, 없으면 0."""
+
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
+
+
+class CallbackRejected(Exception):
+    """콜백 검증 실패. 400으로 응답하고 본문은 저장하지 않는다."""
+
+
+def new_state() -> str:
+    """세션별 nonce. Idempotency-Key 허용 문자(A-Za-z0-9_-)와 state 길이(≤128) 모두 만족."""
+    return secrets.token_urlsafe(24)
+
+
+@dataclass(frozen=True)
+class PhotoGuard:
+    base_url: str
+    partner_id: str
+    api_key: str
+    webhook_secret: str
+
+    @classmethod
+    def from_env(cls) -> PhotoGuard:
+        try:
+            return cls(
+                base_url=os.environ["PHOTOGUARD_API_BASE"].rstrip("/"),
+                partner_id=os.environ["PHOTOGUARD_PARTNER_ID"],
+                api_key=os.environ["PHOTOGUARD_API_KEY"],
+                webhook_secret=os.environ["PHOTOGUARD_WEBHOOK_SECRET"],
+            )
+        except KeyError as exc:
+            raise GatewayError(f"missing env {exc.args[0]}") from None
+
+    # ---------------------------------------------------------------- 서버 → 서버
+    def create_session(self, class_name: str, modes: list[str], state: str, children: list[dict]) -> dict:
+        """POST /api/v1/sessions (§2). state를 Idempotency-Key로 써서 재시도해도 세션이 두 개 생기지 않는다."""
+        body = {"class_name": class_name, "modes": modes, "state": state, "children": children}
+        data = self._call("POST", "/api/v1/sessions", body, {"Idempotency-Key": state})
+        if not isinstance(data.get("session_id"), str) or not isinstance(data.get("url"), str):
+            raise GatewayError("unexpected create response")
+        return {"session_id": data["session_id"], "url": data["url"]}
+
+    def session_state(self, session_id: str) -> str:
+        """GET /api/v1/sessions/{id} (§5) → created|opened|processing|delivered|delivery_unknown|failed|cancelled|expired.
+        보관 기간이 지나 지워진 세션(404)은 expired로 돌려준다."""
+        try:
+            data = self._call("GET", f"/api/v1/sessions/{session_id}")
+        except GatewayError as exc:
+            if exc.status == 404:
+                return "expired"
+            raise
+        if not isinstance(data.get("state"), str):
+            raise GatewayError("unexpected status response")
+        return data["state"]
+
+    def _call(self, method: str, path: str, body: dict | None = None, extra: dict | None = None) -> dict:
+        req = urllib.request.Request(
+            self.base_url + path, method=method, data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": f"Bearer {self.api_key}", "Accept": "application/json",
+                     **({"Content-Type": "application/json"} if body is not None else {}), **(extra or {})},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as res:  # noqa: S310 — base_url은 운영자가 설정한 고정값
+                return json.loads(res.read())
+        except urllib.error.HTTPError as exc:
+            raise GatewayError(f"gateway returned {exc.code}", exc.code) from None
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+            raise GatewayError(f"gateway unreachable: {type(exc).__name__}") from None
+
+    # ---------------------------------------------------------------- 게이트웨이 → 제휴사 (콜백)
+    def verify_callback(self, headers: Mapping[str, str], payload: bytes, photo: bytes, now: float | None = None) -> dict:
+        """연동가이드 §4 검사 (1) 시간 창 (2) 서명 (3) partner_id (4) delivery_id 일치 (5) 사진 해시·길이.
+        headers는 대소문자 무관 조회가 되는 매핑(대부분의 프레임워크 request.headers). payload는 **원본 바이트**여야 한다
+        (프레임워크가 str로 디코딩했다면 .encode("utf-8")). 통과하면 payload dict를 돌려준다. (6) delivery_id 유일 처리는 호출 측이 한다."""
+        h = {k.lower(): v for k, v in headers.items()}
+        ts = h.get("photoguard-timestamp", "")
+        if not ts.isdigit() or abs((now if now is not None else time.time()) - int(ts)) > TIMESTAMP_WINDOW:
+            raise CallbackRejected("timestamp")
+        expected = "v1=" + hmac.new(self.webhook_secret.encode(), f"{ts}.".encode() + payload, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, h.get("photoguard-signature", "")):
+            raise CallbackRejected("signature")
+        try:
+            data = json.loads(payload)
+            ok = (data["partner_id"] == self.partner_id
+                  and h.get("photoguard-delivery-id") == data["delivery_id"] == data["session_id"]
+                  and hashlib.sha256(photo).hexdigest() == data["image"]["sha256"] and len(photo) == data["image"]["bytes"]
+                  and isinstance(data["state"], str) and isinstance(data["exposed_child_ids"], list)
+                  and isinstance(data["mode"], str))
+        except (ValueError, KeyError, TypeError):
+            raise CallbackRejected("payload") from None
+        if not ok:
+            raise CallbackRejected("payload")
+        return data
+
+
+def sign_for_test(secret: str, timestamp: str, payload: bytes) -> str:
+    """시험용: 게이트웨이와 같은 서명 (운영 코드에서 쓰지 않는다)."""
+    return "v1=" + hmac.new(secret.encode(), f"{timestamp}.".encode() + payload, hashlib.sha256).hexdigest()

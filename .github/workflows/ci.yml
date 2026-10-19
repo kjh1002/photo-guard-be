@@ -35,7 +35,7 @@ jobs:
 
   deploy:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''  # 구 VM 배포는 변수 제거로 끔 (OCI는 infra/oci/scripts/deploy.sh)
     runs-on: ubuntu-latest
     concurrency: deploy-be
     environment: production
