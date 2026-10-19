@@ -37,11 +37,15 @@ printf -v proxy 'ssh -i %q -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept
 opts=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$known" \
   -o "HostKeyAlias=$instance" -o "ProxyCommand=$proxy" -o ServerAliveInterval=30 -o ServerAliveCountMax=3)
 # 세션이 ACTIVE여도 Bastion 호스트에 키가 실리기까지 수십 초 걸려 "Permission denied (publickey)"가 난다 → 붙을 때까지 재시도
-for attempt in $(seq 1 8); do
-  ssh "${opts[@]}" -n -o BatchMode=yes -o ConnectTimeout=20 "ubuntu@$ip" true 2>/dev/null && break
-  [[ "$attempt" -lt 8 ]] || { echo 'Bastion session not reachable' >&2; exit 1; }
-  sleep 15
+# 한 번 붙었다가 바로 다음 접속이 거부되는 경우가 있어, 5초 간격으로 두 번 연속 성공해야 본 명령을 보낸다
+ok=0
+for attempt in $(seq 1 10); do
+  if ssh "${opts[@]}" -n -o BatchMode=yes -o ConnectTimeout=20 "ubuntu@$ip" true 2>/dev/null; then
+    ok=$((ok + 1)); [[ "$ok" -ge 2 ]] && break; sleep 5; continue
+  fi
+  ok=0; sleep 15
 done
+[[ "$ok" -ge 2 ]] || { echo 'Bastion session not reachable' >&2; exit 1; }
 if [[ $# == 0 ]]; then
   ssh "${opts[@]}" -t "ubuntu@$ip"
 else

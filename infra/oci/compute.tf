@@ -62,10 +62,11 @@ resource "oci_core_instance" "node" {
     })}")
   }
   freeform_tags = merge(local.tags, { role = each.value.role })
-  # bootstrap은 처음 부팅할 때만 실행. image 자동 갱신으로 DB 재생성 방지.
+  # bootstrap은 처음 부팅할 때만 실행. image 자동 갱신·템플릿(cloud-init metadata) 수정으로 VM이 교체되지 않게 한다 —
+  # 템플릿 변경은 Bastion으로 파일을 반영하고 서비스를 재시작한다(README 운영 주의점).
   lifecycle {
     prevent_destroy = true
-    ignore_changes  = [source_details[0].source_id]
+    ignore_changes  = [source_details[0].source_id, metadata]
   }
   depends_on = [oci_core_route_table.private, oci_core_network_security_group_security_rule.web_out, oci_core_network_security_group_security_rule.services_out]
 }
