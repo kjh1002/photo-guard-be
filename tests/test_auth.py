@@ -271,3 +271,21 @@ def test_partner_ip_allowlist(partner):
     assert call("198.51.100.7") == 404
     with pytest.raises(SystemExit):
         cli.set_partner_ips(SimpleNamespace(partner_id=partner["id"], cidrs=["not-an-ip"]))
+
+
+def test_set_partner_urls_updates_and_validates(partner, callback_server):
+    """도메인 변경: 검사 통과 시 두 주소 교체, live 규칙 위반·env 불일치는 중단."""
+    from types import SimpleNamespace
+
+    from app import cli
+    from app.models import Partner
+
+    new_cb = callback_server.url.replace("/result", "/result2")
+    cli.set_partner_urls(SimpleNamespace(partner_id=partner["id"], env="test", callback=new_cb, return_url="http://partner.test/back"))
+    with auth.transaction() as db:
+        row = db.get(Partner, partner["id"])
+        assert row.callback_url == new_cb and row.return_url == "http://partner.test/back"
+    for bad in (SimpleNamespace(partner_id=partner["id"], env="live", callback=new_cb, return_url="http://partner.test/back"),
+                SimpleNamespace(partner_id=partner["id"], env="test", callback="ftp://x/y", return_url="http://partner.test/back")):
+        with pytest.raises(SystemExit):
+            cli.set_partner_urls(bad)

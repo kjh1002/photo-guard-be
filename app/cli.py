@@ -159,6 +159,21 @@ def _cidrs(values: list[str]) -> str | None:
     return joined
 
 
+def set_partner_urls(args) -> None:
+    """콜백·복귀 주소 교체 (제휴사 도메인 변경). 등록 때와 같은 검사(live: https·443·공인 주소)."""
+    try:
+        check_url(args.return_url, args.env, resolve_host=False)
+        check_url(args.callback, args.env, resolve_host=True)
+    except (CallbackUrlError, OSError) as exc:
+        sys.exit(f"invalid url: {type(exc).__name__}")
+    with _session() as db, db.begin():
+        partner = _require_partner(db, args.partner_id)
+        if partner.env != args.env:
+            sys.exit("env mismatch")
+        partner.callback_url, partner.return_url = args.callback, args.return_url
+    log.info("urls updated")
+
+
 def set_partner_ips(args) -> None:
     """제휴사 서버 IP 허용목록 교체. 인자가 없으면 제한 해제."""
     with _session() as db, db.begin():
@@ -227,6 +242,12 @@ def main(argv: list[str] | None = None) -> None:
         p = sub.add_parser(name)
         p.add_argument("partner_id", type=_partner_id)
         p.set_defaults(fn=fn)
+    p = sub.add_parser("set-partner-urls", help="콜백·복귀 주소 교체 (제휴사 도메인 변경)")
+    p.set_defaults(fn=set_partner_urls)
+    p.add_argument("partner_id", type=_partner_id)
+    p.add_argument("--env", required=True, choices=("test", "live"))
+    p.add_argument("--callback", required=True)
+    p.add_argument("--return", dest="return_url", required=True)
     p = sub.add_parser("set-partner-ips", help="제휴사 서버 IP 허용목록 교체 (인자 없음 = 제한 해제)")
     p.set_defaults(fn=set_partner_ips)
     p.add_argument("partner_id", type=_partner_id)
