@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:   # 배포는 이 수동 실행으로만 (Actions 탭 → ci → Run workflow)
 
 permissions:
   contents: read
@@ -36,25 +37,21 @@ jobs:
         run: ./scripts/check.sh
 
   deploy:
+      # db2의 self-hosted runner(라벨 oci-deploy)가 노드 안에서 롤링 배포한다. 수동 실행(workflow_dispatch)으로만 — 사람이 버튼을 눌러야 나간다.
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''  # 구 VM 배포는 변수 제거로 끔 (OCI는 infra/oci/scripts/deploy.sh)
-    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'  # Actions 탭 'Run workflow' 버튼이 승인 게이트 (Free 플랜은 환경 보호 규칙 불가)
+    runs-on: [self-hosted, linux, ARM64, oci-deploy]
     concurrency: deploy-be
-    environment: production
     steps:
       - uses: actions/checkout@v4
-      - name: SSH key
+      - name: Build ARM64 image (native)
         run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
-          printf '%s\n' "${{ vars.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-      - name: Sync source
-        run: |
-          rsync -az --delete \
-            --exclude .git --exclude .env --exclude .venv --exclude docs --exclude .review --exclude tests \
-            -e "ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes" \
-            ./ "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}:/opt/photoguard/be/"
-      - name: Deploy
-        run: |
-          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes "${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}" \
-            "sh /opt/photoguard/be/scripts/deploy.sh '${{ vars.DEPLOY_SITE }}'"
+          TAG=$(git rev-parse --short=12 HEAD)
+          docker build -t "photoguard:$TAG" .
+          docker save -o "$RUNNER_TEMP/photoguard-$TAG.tar" "photoguard:$TAG"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - name: Rolling deploy (db1 migrate → backend1 → backend2)
+        run: DEPLOY_FROM_RUNNER=1 ./infra/oci/scripts/deploy.sh "$RUNNER_TEMP/photoguard-$TAG.tar" "photoguard:$TAG"
+      - name: Cleanup
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/photoguard-*.tar
