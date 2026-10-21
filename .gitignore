@@ -13,7 +13,6 @@ deploy/demo-dist/
 *.tfplan
 *.tfvars
 *.tfvars.json
-infra/oci/deployment.json
 infra/oci/.sessions/
 infra/oci/artifacts/
 crash.log

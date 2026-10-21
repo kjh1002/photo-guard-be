@@ -1,0 +1,26 @@
+# 배포 러너: GitHub Actions self-hosted runner를 db2(standby)에 둔다. 밖에서 들어오는 길 없이(아웃바운드만) 작업을 받아
+# release.sh를 노드별로 실행한다. 필요한 권한 두 가지만 연다 — db2 → 각 노드 22, standby 동적 그룹 → 이 LB의 backend 갱신(use).
+locals { runner_ip = local.nodes["db2"].ip }
+resource "oci_core_network_security_group_security_rule" "runner_ssh" {
+  for_each                  = toset(["app", "data"])
+  network_security_group_id = oci_core_network_security_group.main[each.key].id
+  direction                 = "INGRESS"
+  protocol                  = "6"
+  source                    = "${local.runner_ip}/32"
+  description               = "deploy runner (db2) → ssh"
+  tcp_options {
+    destination_port_range {
+      min = 22
+      max = 22
+    }
+  }
+}
+resource "oci_identity_policy" "runner_lb" {
+  provider       = oci.home
+  compartment_id = var.compartment_ocid
+  name           = "${var.name}-runner-lb"
+  description    = "Deploy runner on standby drains/re-adds LB backends of this load balancer only"
+  statements = [
+    "Allow dynamic-group ${oci_identity_dynamic_group.node["standby"].name} to use load-balancers in compartment id ${var.compartment_ocid} where target.loadbalancer.id = '${oci_load_balancer_load_balancer.main.id}'",
+  ]
+}
