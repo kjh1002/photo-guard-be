@@ -33,8 +33,10 @@ resource "oci_identity_policy" "runner_lb" {
   provider       = oci.home
   compartment_id = var.compartment_ocid
   name           = "${var.name}-runner-lb"
-  description    = "Deploy runner on standby drains/re-adds LB backends of this load balancer only"
+  # use = inspect·read + UPDATE(backend drain/재투입·헬스 조회). 생성·삭제 없음. 이 컴파트먼트의 LB는 이 스택의 1개뿐이라
+  # LB 단위 where 조건은 두지 않는다 (조건 변수 지원이 불확실해 NotAuthorized가 났다).
+  description = "Deploy runner on standby drains/re-adds LB backends"
   statements = [
-    "Allow dynamic-group ${oci_identity_dynamic_group.node["standby"].name} to use load-balancers in compartment id ${var.compartment_ocid} where target.loadbalancer.id = '${oci_load_balancer_load_balancer.main.id}'",
+    "Allow dynamic-group ${oci_identity_dynamic_group.node["standby"].name} to use load-balancers in compartment id ${var.compartment_ocid}",
   ]
 }
