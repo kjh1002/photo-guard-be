@@ -15,6 +15,20 @@ resource "oci_core_network_security_group_security_rule" "runner_ssh" {
     }
   }
 }
+# NSG는 상태 추적이라 응답은 자동이지만, db2가 먼저 여는 연결에는 data NSG의 egress 22 허용이 필요하다
+resource "oci_core_network_security_group_security_rule" "runner_ssh_out" {
+  network_security_group_id = oci_core_network_security_group.main["data"].id
+  direction                 = "EGRESS"
+  protocol                  = "6"
+  destination               = oci_core_vcn.main.cidr_blocks[0]
+  description               = "deploy runner (db2) → nodes ssh"
+  tcp_options {
+    destination_port_range {
+      min = 22
+      max = 22
+    }
+  }
+}
 resource "oci_identity_policy" "runner_lb" {
   provider       = oci.home
   compartment_id = var.compartment_ocid
