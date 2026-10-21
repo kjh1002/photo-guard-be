@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # gitleaks가 커밋 이력 전체를 본다 (check.sh)
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
