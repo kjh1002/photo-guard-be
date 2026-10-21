@@ -216,9 +216,9 @@ def _during_normalize(monkeypatch, hook):
     """업로드·정규화 뒤, 전송 직전에 끼어드는 운영 조작 (정지·비밀 교체·비밀 손상)."""
     original = api.jobs.normalize_isolated
 
-    def hooked(data, mime):
+    def hooked(data, mime, *rest):
         hook()
-        return original(data, mime)
+        return original(data, mime, *rest)
 
     monkeypatch.setattr(api.jobs, "normalize_isolated", hooked)
 

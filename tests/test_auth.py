@@ -39,7 +39,7 @@ def test_every_route_declares_exactly_one_auth_dependency():
     routes = api.app.app.routes
     assert all(isinstance(r, APIRoute) for r in routes)  # Route·Mount 등 검사 밖 라우트 없음
     assert {r.path for r in routes} == {
-        "/api/v1/health", "/api/v1/sessions", "/api/v1/sessions/{session_id}",
+        "/api/v1/health", "/api/v1/sessions", "/api/v1/sessions/{session_id}", "/api/v1/trace",
         "/api/v1/session", "/api/v1/session/complete", "/api/v1/session/cancel",
     }
     for route in routes:

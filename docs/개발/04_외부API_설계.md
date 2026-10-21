@@ -75,6 +75,8 @@ API 키 형식 `pk_<env>_<partner_id>_<32바이트 urlsafe>` → 조회는 partn
 
 **`GET /api/v1/sessions/{session_id}`** → `{session_id, state, mode, exposed_count, delivery_attempts, error_code, created_at, completed_at}`. 인증된 partner의 세션만, 아니면 404. 종료 후 보존기간 동안 조회 가능(Redis 무관).
 
+**`POST /api/v1/trace`** (multipart `file` ≤ 11MiB, 다른 필드 없음) → `{found: true, session_id, state, mode, exposed_count, completed_at, confidence}` 또는 `{found: false}`. §12 참조. 레이트리밋 제휴사당 10/분, 슬롯 `trace-<partner>`.
+
 ## 5. API — 브라우저 (헤더 `X-Session-Token`, 쿠키 없음, Origin 검사 적용)
 
 고정 경로 3개. 비밀 토큰은 헤더로만, 경로·쿼리에 절대 넣지 않는다. 레이트리밋: 인증 전 IP 120/분(DB 조회 전), 인증 후 완료 시도 세션당 10회·제휴사당 300/10분.
@@ -108,6 +110,7 @@ multipart POST → `callback_url`. 파트 2개: `payload`(application/json, 바�
 - 자원: JSON 16KiB / complete 경로만 11MiB, 슬롯을 콜백 종료까지 보유, partner 활성 세션 상한, Redis fail-closed.
 - 브라우저: `credentials: 'omit'`, CSP·`frame-ancestors 'none'` 유지(iframe 미지원 — 최상위 이동/팝업만), 이름은 텍스트로만 렌더.
 - 감사 최소화: 원장에 이름·아동 id·교사/반 식별자 없음.
+- 출처 조회(§12): 조회 사진은 저장하지 않고, 토큰은 64비트 정확 일치만 매칭, 결과는 요청 제휴사의 세션으로 한정.
 - 비밀: `PARTNER_PEPPER`, `SESSION_PEPPER`, `SECRETS_KEY` 환경변수, 기본값 없음.
 
 ## 8. 프론트엔드
@@ -123,6 +126,13 @@ multipart POST → `callback_url`. 파트 2개: `payload`(application/json, 바�
 제거: `app/services/*` 6개, `app/core/{authz,consent_state,storage,lifecycle}.py`, `photoguard/{consent,marking}.py`, RLS·역할 6개, 관련 시험·스모크 단계, 로그인·앨범 FE, STORAGE_KEY·objects 볼륨.
 유지: `app/core/{app_factory,config,db,errors,security,jobs}.py`(인증 부분 교체), `photoguard/image.py`, `photo.py`의 `_receive_form`·스풀·슬롯 로직(새 모듈로 이동), 점검 스크립트·CI·Caddy·nginx(경로 갱신).
 DB 역할: `svc_api`(partners SELECT, sessions SELECT/INSERT/UPDATE), `svc_cli`(partners 전체, sessions DELETE), 관리자(마이그레이션).
+
+## 12. 출처 표식(비가시)과 조회
+
+설계 상세는 `06_비가시표식_설계.md`. 요약:
+- `complete`는 선점 뒤 세션별 64비트 토큰(`secrets`)을 만들어 격리 자식에서 정규화 직후 밝기 채널에 넣는다(`photoguard/invisible.py`, Haar DWT 2단 → 4×4 DCT 계수 쌍의 크기 순서, 블록 좌표 기반 비트 배치). 콜백 payload는 그대로. 전송 뒤 원장에 `mark_token`(UNIQUE)·`image_width/height` 기록.
+- `POST /api/v1/trace`: `receive_upload` → `jobs.extract_isolated`(정규화 뒤 현재 크기 → 일치율 낮으면 격자 8×8·위상 64 탐색 → 제휴사 최근 크기 ≤16개로 되돌려 재시도) → 후보 토큰(≤1,105개)을 원장과 한 번에 대조(제휴사 한정). 사진은 처리 중 메모리에만.
+- 한계: 세션 단위 추적. 회전·강한 합성에는 깨진다. 측정표는 `워터마크_측정.md`.
 
 ## 11. 시험 (필수)
 인증: 키 위조·타 제휴사·정지·폐기·중첩 교체 / 세션 토큰·API 키 교차 사용 401 / 토큰이 경로·로그에 없음.

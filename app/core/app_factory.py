@@ -4,7 +4,7 @@
   최종 라우트 트리를 검사한다: 모든 라우트는 `APIRoute`여야 하고(Mount·Starlette Route 거부), 허용된 인증 callable
   (객체 동일성, 표시 속성 아님)을 정확히 하나 가져야 한다. 예외는 create_app이 직접 등록한 라우트 객체(`GET /health`,
   app_debug일 때 FastAPI가 등록한 문서 라우트)뿐이며 경로가 아니라 객체 동일성으로 식별한다 — 같은 경로의 다른 라우트는 거부.
-- 보안 헤더·실제 수신 바이트 제한(JSON 16KiB, 완료 경로만 11MiB)·경로 템플릿 요청 로그·고정 오류 응답을 여기서 일괄 적용한다.
+- 보안 헤더·실제 수신 바이트 제한(JSON 16KiB, 완료·출처조회 경로만 11MiB)·경로 템플릿 요청 로그·고정 오류 응답을 여기서 일괄 적용한다.
 """
 
 import logging
@@ -38,7 +38,7 @@ API_PREFIX = "/api/v1"
 MAX_BODY_BYTES = 16 * 1024
 # 완료 경로의 multipart만: 파일 10MiB + multipart 부가 데이터 (외부API설계 §5)
 MAX_UPLOAD_BYTES = 11 * 1024 * 1024
-UPLOAD_PATH = f"{API_PREFIX}/session/complete"
+UPLOAD_PATHS = frozenset({f"{API_PREFIX}/session/complete", f"{API_PREFIX}/trace"})
 HEALTH_PATH = f"{API_PREFIX}/health"
 
 # 불변 상수 (시큐어코딩가이드 캡슐화-public 메서드로부터 반환된 private 배열)
@@ -56,7 +56,7 @@ _SAFE_LOC = re.compile(r"[a-z_]{1,40}")
 
 
 def _body_limit(scope) -> int:
-    if scope.get("path") != UPLOAD_PATH:
+    if scope.get("path") not in UPLOAD_PATHS:
         return MAX_BODY_BYTES
     content_type = next((v for k, v in scope.get("headers", ()) if k == b"content-type"), b"")
     is_multipart = content_type.split(b";", 1)[0].strip().lower() == b"multipart/form-data"

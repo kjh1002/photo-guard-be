@@ -18,7 +18,7 @@ import sys
 import threading
 
 from app.core.errors import Busy, InvalidImage
-from photoguard.image import ImageRejected, NormalizedImage, normalize
+from photoguard.image import ImageRejected, NormalizedImage, normalize, read_marks
 
 log = logging.getLogger("photoguard")
 
@@ -27,6 +27,9 @@ MEMORY_LIMIT = 1 << 30
 MAX_JOBS = 2
 _RESULT_MAX = 16 * 1024 * 1024
 _HEADER = struct.Struct(">IIB")  # width, height, input_metadata_found
+_MARK = struct.Struct(">II8sf")  # width, height, token, agreement
+_MARK_COUNT = struct.Struct(">I")
+_MARK_MAX = 17 * 65  # 크기 후보(≤17) × (원 격자 1 + 위상 64)
 _OK, _REJECTED = b"\x01", b"\x00"
 # 자식에 남길 환경변수 (비밀 없음). 그 밖은 SECRETS_KEY·*_PEPPER·DATABASE_URL·REDIS_URL·PG_* 등 모두 삭제
 _CHILD_ENV_KEEP = frozenset({"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ"})
@@ -53,15 +56,24 @@ def _child_main(conn, fn, args) -> None:
     if sys.platform != "darwin":  # macOS 개발 환경은 RLIMIT_AS 미지원. 그 외에는 항상 상한을 건다
         resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT, MEMORY_LIMIT))
     try:
-        result: NormalizedImage = fn(*args)
-        conn.send_bytes(_OK + _HEADER.pack(result.width, result.height, result.input_metadata_found) + result.jpeg)
+        conn.send_bytes(_OK + fn(*args))
     except ImageRejected:
         conn.send_bytes(_REJECTED)
     finally:
         conn.close()
 
 
-def _run(fn, args: tuple, timeout: float = TIMEOUT_SECONDS) -> NormalizedImage:
+def _normalize_job(data: bytes, declared_mime: str, token: bytes | None) -> bytes:
+    result = normalize(data, declared_mime, token)
+    return _HEADER.pack(result.width, result.height, result.input_metadata_found) + result.jpeg
+
+
+def _extract_job(data: bytes, declared_mime: str, sizes: list[tuple[int, int]]) -> bytes:
+    marks = read_marks(normalize(data, declared_mime).jpeg, sizes)
+    return _MARK_COUNT.pack(len(marks)) + b"".join(_MARK.pack(w, h, token, agreement) for w, h, token, agreement in marks)
+
+
+def _run(fn, args: tuple, timeout: float = TIMEOUT_SECONDS) -> bytes:
     if not _slots.acquire(blocking=False):
         raise Busy()
     message = None
@@ -87,11 +99,25 @@ def _run(fn, args: tuple, timeout: float = TIMEOUT_SECONDS) -> NormalizedImage:
                 proc.join()  # 자식 종료를 확인한 뒤에만 슬롯 반납
     finally:
         _slots.release()
-    if message is None or not message.startswith(_OK) or len(message) <= 1 + _HEADER.size:
+    if message is None or not message.startswith(_OK):
         raise InvalidImage()
-    width, height, found = _HEADER.unpack_from(message, 1)
-    return NormalizedImage(message[1 + _HEADER.size :], width, height, bool(found))
+    return message[1:]
 
 
-def normalize_isolated(data: bytes, declared_mime: str) -> NormalizedImage:
-    return _run(normalize, (data, declared_mime))
+def normalize_isolated(data: bytes, declared_mime: str, token: bytes | None = None) -> NormalizedImage:
+    payload = _run(_normalize_job, (data, declared_mime, token))
+    if len(payload) <= _HEADER.size:
+        raise InvalidImage()
+    width, height, found = _HEADER.unpack_from(payload)
+    return NormalizedImage(payload[_HEADER.size :], width, height, bool(found))
+
+
+def extract_isolated(data: bytes, declared_mime: str, sizes: list[tuple[int, int]]) -> list[tuple[int, int, bytes, float]]:
+    """격리 프로세스에서 정규화 뒤 표식 후보를 읽는다. 결과는 고정 형식 레코드만 해석한다."""
+    payload = _run(_extract_job, (data, declared_mime, sizes))
+    if len(payload) < _MARK_COUNT.size:
+        raise InvalidImage()
+    (count,) = _MARK_COUNT.unpack_from(payload)
+    if count > _MARK_MAX or len(payload) != _MARK_COUNT.size + count * _MARK.size:
+        raise InvalidImage()
+    return [tuple(_MARK.unpack_from(payload, _MARK_COUNT.size + i * _MARK.size)) for i in range(count)]

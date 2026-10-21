@@ -40,5 +40,18 @@ except CallbackRejected:
 pg.session_state(created["session_id"])   # created|opened|processing|delivered|delivery_unknown|failed|cancelled|expired
 ```
 
+## 유출 사진 출처 조회 (§7)
+
+게이트웨이가 보낸 사진에는 세션마다 다른 **비가시 표식**이 들어 있습니다. 유출이 의심되는 사진(재저장·캡처·축소본 포함)을 보내면
+어느 세션에서 나온 사진인지 돌려줍니다. 사진은 처리 중에만 메모리에 있고 저장되지 않습니다.
+
+```python
+result = pg.trace(leaked_bytes)            # JPEG·PNG, 10MiB 이하. 제휴사당 분당 10회
+# {"found": True, "session_id": "s_…", "state": "delivered", "mode": "group", "exposed_count": 2,
+#  "completed_at": "…", "confidence": 0.97}   또는   {"found": False}
+```
+`session_id`로 제휴사 DB의 게시글·칸을 찾으면 됩니다. 표식은 세션 단위이므로 "어느 게시물의 사진인지"까지 알 수 있고,
+받은 보호자별 추적은 제휴사가 배포할 때 수신자 표식을 더하는 방식으로 확장할 수 있습니다.
+
 FastAPI 전체 예제는 `docs/examples/receiver_example.py`, 제휴사 데모(가상 알림장) 구현은 `photo-guard-demo-host` 레포 `server/app/gateway.py`.
 시험: `python -m pytest sdk/python -q` (네트워크 없이 콜백 검증 규칙 확인).

@@ -25,10 +25,11 @@ from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import create_engine, delete, func, text
+from sqlalchemy import create_engine, delete, func, select, text
 from sqlalchemy.orm import Session as DbSession
 
 from app.core.config import get_settings
+from app.core.errors import InvalidImage
 from app.core.security import partner_key_hash, seal_secret
 from app.core.webhook import CallbackUrlError, check_url
 from app.models import Base, Partner, Session
@@ -181,6 +182,39 @@ def set_partner_ips(args) -> None:
     log.info("allowed cidrs updated")
 
 
+def trace(args) -> None:
+    """유출 의심 사진 파일에서 비가시 토큰을 읽어 세션을 찾는다 (운영자용, 전 제휴사 범위 또는 --partner)."""
+    from app.core import jobs
+    from photoguard.image import MAX_BYTES
+
+    path = Path(args.file)
+    if not path.is_file() or path.stat().st_size > MAX_BYTES:
+        sys.exit("file missing or larger than 10MiB")
+    data = path.read_bytes()
+    mime = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
+    with _session() as db:
+        q = select(Session.image_width, Session.image_height).where(Session.image_width.is_not(None))
+        if args.partner_id:
+            q = q.where(Session.partner_id == args.partner_id)
+        q = q.group_by(Session.image_width, Session.image_height).order_by(func.max(Session.completed_at).desc()).limit(16)
+        sizes = [(int(w), int(h)) for w, h in db.execute(q).all()]
+    try:
+        marks = jobs.extract_isolated(data, mime, sizes)
+    except InvalidImage:
+        sys.exit("not a readable JPEG/PNG")
+    with _session() as db:
+        q = select(Session).where(Session.mark_token.in_([m[2] for m in marks]))
+        if args.partner_id:
+            q = q.where(Session.partner_id == args.partner_id)
+        found = db.execute(q.order_by(Session.completed_at.desc())).scalars().first()
+        if found is not None:
+            width, height, _token, agreement = next(m for m in marks if m[2] == found.mark_token)
+            sys.stdout.write(f"session={found.id} partner={found.partner_id} state={found.state} mode={found.mode} "
+                  f"completed_at={found.completed_at} read_at={width}x{height} confidence={agreement:.3f}\n")
+            return
+    sys.exit("no matching session")
+
+
 def rotate_partner_key(args) -> str:
     """새 키 발급. 이전 키는 24시간 동안 함께 유효하다 (정상 교체 중첩)."""
     with _session() as db, db.begin():
@@ -253,6 +287,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("partner_id", type=_partner_id)
     p.add_argument("cidrs", nargs="*", metavar="CIDR")
     sub.add_parser("purge-sessions").set_defaults(fn=purge_sessions)
+    p = sub.add_parser("trace", help="유출 의심 사진에서 비가시 토큰을 읽어 세션을 찾는다")
+    p.set_defaults(fn=trace)
+    p.add_argument("file")
+    p.add_argument("--partner", dest="partner_id", type=_partner_id, default=None)
     p = sub.add_parser("drop-legacy-schemas")
     p.add_argument("--yes", action="store_true", help="백업을 확인했고 구 스키마·역할을 지운다")
     p.set_defaults(fn=drop_legacy_schemas)

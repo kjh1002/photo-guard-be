@@ -14,7 +14,7 @@ from datetime import timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from redis import RedisError
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 
 from app.core.db import transaction
 from app.core.security import redis_call, redis_client
@@ -66,6 +66,33 @@ def expire_if_due(session: Session) -> None:
         log.warning("stale processing converged session=%s", session.id)
         drop_snapshot(session.id)
         session.state, session.error_code = "delivery_unknown", PROCESSING_INTERRUPTED
+
+
+# ---------------------------------------------------------------- 출처 조회
+
+
+def find_by_marks(partner_id: str, tokens: list[bytes]) -> Session | None:
+    """후보 토큰 중 하나와 정확히 일치하는, 이 제휴사의 세션 (후보는 호출자가 상한을 둔다)."""
+    if not tokens:
+        return None
+    with transaction() as db:
+        return db.execute(
+            select(Session).where(Session.partner_id == partner_id, Session.mark_token.in_(tokens))
+            .order_by(Session.completed_at.desc())
+        ).scalars().first()
+
+
+def recent_sizes(partner_id: str, limit: int) -> list[tuple[int, int]]:
+    """이 제휴사가 받은 사진 크기들(최근 완료순, 중복 제거). 축소된 유출본을 되돌려 읽을 후보."""
+    with transaction() as db:
+        rows = db.execute(
+            select(Session.image_width, Session.image_height)
+            .where(Session.partner_id == partner_id, Session.image_width.is_not(None))
+            .group_by(Session.image_width, Session.image_height)
+            .order_by(func.max(Session.completed_at).desc())
+            .limit(limit)
+        ).all()
+    return [(int(w), int(h)) for w, h in rows]
 
 
 # ---------------------------------------------------------------- Redis 스냅샷

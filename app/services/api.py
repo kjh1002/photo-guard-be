@@ -1,6 +1,6 @@
 """가림 처리 게이트웨이 API (외부API설계 §4·§5).
 
-- 서버 간: `POST /sessions`(세션 발급), `GET /sessions/{id}`(상태 조회) — Bearer API 키.
+- 서버 간: `POST /sessions`(세션 발급), `GET /sessions/{id}`(상태 조회), `POST /trace`(유출 사진 출처 조회) — Bearer API 키.
 - 브라우저: `GET /session`, `POST /session/complete`, `POST /session/cancel` — `X-Session-Token` 헤더, Origin 검사.
 사진은 완료 요청의 메모리 안에서만 다룬다: 수신 → 정규화 → 콜백 전송 → 폐기. 영속 저장소에 넣지 않는다.
 """
@@ -40,7 +40,7 @@ from app.core.errors import (
     SessionGone,
     SessionProcessing,
 )
-from app.core.security import check_origin, keyed_hash, open_secret, rate_limit, seal_secret
+from app.core.security import check_origin, keyed_hash, open_secret, rate_limit, seal_secret, security_event
 from app.core.upload import SESSION_LOCK_SECONDS, UploadSlot, receive_upload
 from app.models import RULES_VERSION, TERMINAL_STATES, Partner, Session
 from photoguard.image import NormalizedImage
@@ -53,6 +53,8 @@ MAX_ACTIVE_SESSIONS = 200
 # 인증 뒤 완료 시도 제한: 세션당 수명 동안 10회, 제휴사당 10분에 300회 (유효 토큰으로 검증 실패를 반복하는 남용 차단)
 COMPLETE_PER_SESSION = 10
 COMPLETE_PER_PARTNER, COMPLETE_PARTNER_WINDOW = 300, 600
+TRACE_PER_PARTNER, TRACE_WINDOW = 10, 60
+TRACE_SIZE_CANDIDATES = 16
 Mode = Literal["group", "individual"]
 _IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _IDEM_AAD = b"idem_response"
@@ -293,10 +295,11 @@ async def complete(request: Request, s: SessionDep) -> dict:
             except ValidationError as exc:
                 raise RequestValidationError(exc.errors()) from None  # 처리기가 필드 위치만 응답
             exposed = check_rules(snapshot["children"], s.modes.split(","), meta)
-            image = await run_in_threadpool(jobs.normalize_isolated, data, mime)
+            mark = secrets.token_bytes(8)
+            image = await run_in_threadpool(jobs.normalize_isolated, data, mime, mark)
             del data
             reopen = False  # 이 뒤는 전송 결과를 원장에 기록한다. 전송 전 확정 실패만 opened로 복귀한다
-            result = await run_in_threadpool(_deliver_and_record, partner, s, attempt, meta, exposed, image)
+            result = await run_in_threadpool(_deliver_and_record, partner, s, attempt, meta, exposed, image, mark)
     finally:
         if reopen:
             await run_in_threadpool(_reopen, s.id, attempt)
@@ -311,7 +314,7 @@ def _reopen(session_id: str, attempt: str, error_code: str | None = None) -> Non
 
 
 def _deliver_and_record(partner: Partner, s: Session, attempt: str, meta: CompleteIn, exposed: list[str],
-                        image: NormalizedImage) -> str:
+                        image: NormalizedImage, mark: bytes) -> str:
     payload = {
         "version": 1, "delivery_id": s.id, "session_id": s.id, "partner_id": partner.id, "state": s.state_param,
         "mode": meta.mode, "exposed_child_ids": exposed, "full_review_confirmed": True,
@@ -333,6 +336,7 @@ def _deliver_and_record(partner: Partner, s: Session, attempt: str, meta: Comple
                 s.id, ("processing",), outcome.result, attempt, mode=meta.mode, exposed_count=len(exposed),
                 full_review_confirmed=True, no_exposed_confirmed=meta.no_exposed_confirmed, rules_version=RULES_VERSION,
                 delivery_attempts=outcome.attempts, error_code=outcome.error_code, completed_at=func.now(),
+                mark_token=mark, image_width=image.width, image_height=image.height,
             )
             break
         except SQLAlchemyError:
@@ -343,6 +347,30 @@ def _deliver_and_record(partner: Partner, s: Session, attempt: str, meta: Comple
         return "delivery_unknown"
     log.info("session finished session=%s result=%s attempts=%d", s.id, outcome.result, outcome.attempts)
     return outcome.result
+
+
+@partner_router.post("/trace")
+async def trace(request: Request, partner: PartnerDep) -> dict:
+    """유출 의심 사진에서 비가시 토큰을 읽어 이 제휴사의 세션을 찾는다. 사진은 저장하지 않는다 (외부API설계 §12)."""
+    await run_in_threadpool(rate_limit, "trace", partner.id, TRACE_PER_PARTNER, TRACE_WINDOW)
+    async with UploadSlot(f"trace-{partner.id}"):
+        data, mime, fields = await receive_upload(request)
+        if fields:
+            raise RequestValidationError([{"loc": ("body", "field")}])
+        sizes = await run_in_threadpool(sessions.recent_sizes, partner.id, TRACE_SIZE_CANDIDATES)
+        marks = await run_in_threadpool(jobs.extract_isolated, data, mime, sizes)
+        del data
+    found = await run_in_threadpool(sessions.find_by_marks, partner.id, [m[2] for m in marks])
+    if found is None:
+        security_event("trace_not_found", partner=partner.id)
+        return {"found": False}
+    agreement = next(m[3] for m in marks if m[2] == found.mark_token)
+    log.info("trace matched session=%s", found.id)
+    return {
+        "found": True, "session_id": found.id, "state": found.state, "mode": found.mode,
+        "exposed_count": found.exposed_count, "confidence": round(agreement, 3),
+        "completed_at": found.completed_at.isoformat() if found.completed_at else None,
+    }
 
 
 @browser_router.post("/session/cancel")

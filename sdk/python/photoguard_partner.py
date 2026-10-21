@@ -8,6 +8,7 @@
     # → {"session_id": "s_…", "url": "https://photo-guard.cloud/#/s/st_…"}  (교사 브라우저를 url로 보낸다: 팝업 권장)
     payload = pg.verify_callback(request_headers, payload_bytes, photo_bytes)   # 콜백 수신 시 (연동가이드 §4 (1)~(5))
     state = pg.session_state(session_id)                                          # 상태 조회 (§5)
+    result = pg.trace(leaked_jpeg_bytes)                                           # 유출 사진 출처 조회 (§7)
 
 세션마다 고유한 state(nonce)를 만들어 보관하고, 콜백의 payload["state"]와 대조하는 것은 제휴사 몫이다.
 """
@@ -87,9 +88,23 @@ class PhotoGuard:
             raise GatewayError("unexpected status response")
         return data["state"]
 
-    def _call(self, method: str, path: str, body: dict | None = None, extra: dict | None = None) -> dict:
+    def trace(self, photo: bytes, mime: str = "image/jpeg") -> dict:
+        """POST /api/v1/trace (§7): 유출 의심 사진(JPEG·PNG ≤10MiB)에서 비가시 토큰을 읽어 내 세션을 찾는다.
+        → {"found": True, "session_id", "state", "mode", "exposed_count", "completed_at", "confidence"} 또는 {"found": False}."""
+        boundary = secrets.token_hex(16)
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo\"\r\n"
+                f"Content-Type: {mime}\r\n\r\n").encode() + photo + f"\r\n--{boundary}--\r\n".encode()
+        data = self._call("POST", "/api/v1/trace", raw=body,
+                          extra={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        if not isinstance(data.get("found"), bool):
+            raise GatewayError("unexpected trace response")
+        return data
+
+    def _call(self, method: str, path: str, body: dict | None = None, extra: dict | None = None,
+              raw: bytes | None = None) -> dict:
+        payload = raw if raw is not None else (None if body is None else json.dumps(body).encode())
         req = urllib.request.Request(
-            self.base_url + path, method=method, data=None if body is None else json.dumps(body).encode(),
+            self.base_url + path, method=method, data=payload,
             headers={"Authorization": f"Bearer {self.api_key}", "Accept": "application/json",
                      **({"Content-Type": "application/json"} if body is not None else {}), **(extra or {})},
         )

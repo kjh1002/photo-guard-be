@@ -10,17 +10,18 @@
 - 제휴사 연동: **[docs/연동가이드.md](docs/연동가이드.md)**
 
 ## 스택
-Python 3.12 · FastAPI · SQLAlchemy · PostgreSQL(처리 원장) · Redis(세션 스냅샷, 영속화 없음) · Pillow
+Python 3.12 · FastAPI · SQLAlchemy · PostgreSQL(처리 원장) · Redis(세션 스냅샷, 영속화 없음) · Pillow 13 (MIT-CMU) · numpy 2.5 (BSD-3, 비가시 표식)
 
 ```
-app/services/api.py     단일 API 앱: 서버 간(Bearer) 2개 + 브라우저(X-Session-Token) 3개 엔드포인트
+app/services/api.py     단일 API 앱: 서버 간(Bearer) 3개(세션 생성·상태 조회·출처 조회) + 브라우저(X-Session-Token) 3개 엔드포인트
 app/core/auth.py        인증 의존성 2개 (require_partner / require_session) — 모든 라우트가 정확히 하나를 선언
 app/core/app_factory.py 보안 헤더·본문 상한·고정 오류 응답·경로 템플릿 로그·기동 시 라우트 인증 검사
 app/core/sessions.py    상태 원장(조건부 UPDATE 전이)·Redis 스냅샷·복귀 URL
 app/core/upload.py      완료 업로드 수신 방어 (스풀 메모리, 30초 기한, 슬롯)
 app/core/webhook.py     결과 전달: 서명, 접속 시점 SSRF 검사, 고정 IP + 원래 호스트명 TLS
-app/core/jobs.py        이미지 정규화 격리 프로세스 / photoguard/image.py 검증·정규화
-app/cli.py              migrate · create-partner · rotate/revoke-partner-key · rotate-webhook-secret · suspend-partner · purge-sessions
+app/core/jobs.py        이미지 정규화·표식 추출 격리 프로세스 / photoguard/image.py 검증·정규화 / photoguard/invisible.py 비가시 표식
+app/cli.py              migrate · create-partner · rotate/revoke-partner-key · rotate-webhook-secret · suspend-partner · set-partner-ips/urls · purge-sessions · trace
+scripts/wm_bench.py     비가시 표식 측정 (기획서 2.7 기준) → docs/개발/워터마크_측정.md
 docs/examples/receiver_example.py  제휴사 수신 예제 (연동가이드 §4와 동일, tests/test_guide_receiver.py가 실제 송신기와 왕복 시험)
 ```
 

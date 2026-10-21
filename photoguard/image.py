@@ -10,12 +10,18 @@ import warnings
 from dataclasses import dataclass
 from io import BytesIO
 
+import numpy as np
 from PIL import Image, ImageOps
+
+from photoguard import invisible
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 25_000_000
 MAX_SIDE = 2048
 JPEG_QUALITY = 90
+MAX_TRACE_SIZES = 16
+_LUMA = np.array([0.299, 0.587, 0.114], dtype=np.float32)  # JPEG 밝기 가중치
+SEARCH_BELOW = 0.8  # 원 크기 추출 일치율이 이보다 낮으면 잘라낸 사진으로 보고 정렬·위상을 탐색한다
 
 # 선언 MIME → (시그니처, Pillow 형식). 파일명·확장자는 보지 않는다
 # (시큐어코딩가이드 입력데이터검증-위험한 형식 파일 업로드)
@@ -44,7 +50,8 @@ class NormalizedImage:
     input_metadata_found: bool
 
 
-def normalize(data: bytes, declared_mime: str) -> NormalizedImage:
+def normalize(data: bytes, declared_mime: str, token: bytes | None = None) -> NormalizedImage:
+    """검증·정규화. token이 있으면 저장 전에 밝기 채널에 비가시 표식을 넣는다 (인코딩은 한 번)."""
     if len(data) > MAX_BYTES:
         raise ImageRejected("too_large")
     fmt = _FORMATS.get(declared_mime)
@@ -67,11 +74,53 @@ def normalize(data: bytes, declared_mime: str) -> NormalizedImage:
         except _DECODE_ERRORS as exc:
             raise ImageRejected("decode") from exc
     pixels.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
+    if token is not None:
+        pixels = _with_mark(pixels, token)
     out = BytesIO()
     pixels.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True)  # exif·icc_profile 미지정
     jpeg = out.getvalue()
     assert_no_metadata(jpeg)
     return NormalizedImage(jpeg, pixels.width, pixels.height, found)
+
+
+def _luma(rgb: Image.Image) -> np.ndarray:
+    return np.asarray(rgb, dtype=np.float32) @ _LUMA
+
+
+def _with_mark(rgb: Image.Image, token: bytes) -> Image.Image:
+    """밝기 변화량만 세 채널에 똑같이 더한다 → 색상(Cb·Cr)은 그대로, 정수 YCbCr 왕복에 의한 치우침도 없다."""
+    pixels = np.asarray(rgb, dtype=np.float32)
+    y = pixels @ _LUMA
+    delta = (invisible.embed(y, token) - y).astype(np.float32)
+    out = np.clip(np.rint(pixels + delta[..., None]), 0, 255).astype(np.uint8)
+    return Image.fromarray(out, "RGB")
+
+
+def read_marks(jpeg: bytes, sizes: list[tuple[int, int]]) -> list[tuple[int, int, bytes, float]]:
+    """정규화된 JPEG에서 토큰 후보를 읽는다: 현재 크기 먼저, 그다음 주어진 크기로 되돌려(축소된 유출본 대응) 다시 읽는다.
+    현재 크기에서 일치율이 낮으면 잘라낸 사진으로 보고 격자·위상 후보(최대 64개)를 더한다.
+    반환 (폭, 높이, 토큰, 일치율) 목록, 최대 (MAX_TRACE_SIZES + 1) × 64개. 어느 토큰이 맞는지는 원장과 대조한다."""
+    try:
+        with Image.open(BytesIO(jpeg), formats=["JPEG"]) as im:
+            if max(im.size) > MAX_SIDE:
+                raise ImageRejected("size")
+            base = im.convert("RGB")
+    except _DECODE_ERRORS as exc:
+        raise ImageRejected("decode") from exc
+    found: list[tuple[int, int, bytes, float]] = []
+    seen: set[tuple[int, int]] = set()
+    for size in [base.size, *sizes][: MAX_TRACE_SIZES + 1]:
+        if size in seen or min(size) < 1 or max(size) > MAX_SIDE:
+            continue
+        seen.add(size)
+        img = base if size == base.size else base.resize(size, Image.Resampling.LANCZOS)
+        y = _luma(img)
+        token, agreement = invisible.extract(y)
+        found.append((size[0], size[1], token, agreement))
+        if size == base.size and agreement < SEARCH_BELOW:
+            tokens, agreement = invisible.extract_search(y)
+            found.extend((size[0], size[1], t, agreement) for t in tokens)
+    return found
 
 
 def _fresh_rgb(im: Image.Image) -> Image.Image:
