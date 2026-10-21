@@ -5,6 +5,9 @@
 #   FE_ONLY=1 FE_DIST=dist ./deploy.sh                                            (화면 파일만)
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+# drain 뒤 진행 중 요청이 끝나길 기다리는 시간. 가장 긴 요청은 완료 업로드(사진 ≤10 MiB + 콜백 기한 20초)라 45초면 충분하다.
+# 배포 2대 × 이 시간이 전체 소요의 대부분이므로 필요할 때만 늘린다 (DRAIN_SECONDS=180 등).
+drain_seconds=${DRAIN_SECONDS:-45}
 if [[ "${FE_ONLY:-}" != 1 ]]; then
   archive=${1:?usage: deploy.sh image.tar photoguard:COMMIT}
   image=${2:?image tag required}
@@ -37,8 +40,8 @@ for node in $(jq -r '.nodes | to_entries[] | select(.value.role == "api") | .key
   ip=$(jq -r --arg n "$node" '.nodes[$n].ip' <<<"$config")
   if [[ "${FE_ONLY:-}" == 1 ]]; then push_fe "$node"; echo "$node fe updated"; continue; fi
   lb_backend "$ip" true
-  echo "$node drained; waiting 180s for in-flight requests"
-  sleep 180
+  echo "$node drained; waiting ${drain_seconds}s for in-flight requests"
+  sleep "$drain_seconds"
   # 실패하면 drain 유지, 다음 노드는 건드리지 않는다. 상태를 숨기는 자동 재등록 없음.
   connect "$node" sudo /opt/photoguard/release.sh "$image" < "$archive"
   [[ -z "${FE_DIST:-}" ]] || push_fe "$node"

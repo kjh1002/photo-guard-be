@@ -16,6 +16,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+      start_period: 20s   # 기동 직후엔 2초 간격으로 확인해 --wait 가 빨리 끝난다 (Docker 25+)
+      start_interval: 2s
     networks: [edge]
   nginx:
     image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
