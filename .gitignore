@@ -16,3 +16,8 @@ deploy/demo-dist/
 infra/oci/.sessions/
 infra/oci/artifacts/
 crash.log
+
+# 로컬 잡동사니·시험용 사진(개인정보 가능성 — 절대 커밋 금지)
+.DS_Store
+photo-guard-test-photos/
+photo-guard-test-photos-*.zip
