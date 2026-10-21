@@ -122,7 +122,14 @@ FE_DIST=../photo-guard-fe/dist ./infra/oci/scripts/deploy.sh \
 
 배포 순서: db1에서 일회성 migration → backend1 drain/180초 대기/이미지 로드/DB·Redis 검사/기동/LB 정상 확인 → backend2 동일 절차. backend 실패 시 다음 노드를 배포하지 않으며 실패 노드는 drain 상태로 남긴다. 컨테이너 기동 실패 시 이전 태그 복구를 시도하지만, DB 스키마 migration은 자동 롤백하지 않는다. 운영 migration은 이전 앱과 호환되게 작성한다.
 
-OCIR은 사용하지 않는다. GitHub Actions에서는 검사 성공 후 ARM64 tar를 만들고 같은 `deploy.sh`를 실행하면 된다. runner에는 동일 Terraform state 접근, OCI profile, SSH 키가 필요하다. **Bastion 허용 IP를 고정할 수 있는 runner**를 사용하고 배포 concurrency를 1로 설정한다. 현재 `.github/workflows/ci.yml`의 기존 서버 배포는 수정하지 않았으므로, OCI로 전환할 때 기존 배포 job을 함께 실행하지 않도록 전환한다. OCI 인증·state를 등록하지 않은 채 새 서버에 자동 배포하도록 만들지는 않았다.
+OCIR은 사용하지 않는다.
+
+**자동 배포(2026-10-21 가동):** db2(standby)에 GitHub self-hosted runner 2개(`db2-be`, `db2-fe`, 라벨 `oci-deploy`)가 systemd로 돈다.
+밖에서 들어오는 길 없이 러너가 GitHub로 나가는 연결만 맺어 작업을 받고, `ci.yml`의 `deploy` job이 **수동 실행(workflow_dispatch)** 때만
+러너 안에서 네이티브 ARM64 빌드 → `DEPLOY_FROM_RUNNER=1 deploy.sh`(노드 직접 ssh, Instance Principal로 LB drain, `deployment.json`)를 실행한다.
+Free 플랜이라 환경 보호 규칙(승인자)은 못 쓰고 "Run workflow" 버튼이 승인 게이트다. 러너 권한은 `runner.tf`(db2→노드 22, standby 동적 그룹 →
+LB `use`)뿐이고 러너 SSH 키는 db2에서만 생성·보관한다(`/home/runner/.ssh`, 노드 `authorized_keys`에 공개키). `oci` CLI는 `/home/runner/oci` venv(`/usr/local/bin/oci` 링크).
+FE는 photo-guard-fe 레포의 `deploy` job이 dist를 backend 노드 `/opt/photoguard/fe`에 제자리로 푼다. 아래 노트북 절차는 폴백이다. runner에는 동일 Terraform state 접근, OCI profile, SSH 키가 필요하다. **Bastion 허용 IP를 고정할 수 있는 runner**를 사용하고 배포 concurrency를 1로 설정한다. 현재 `.github/workflows/ci.yml`의 기존 서버 배포는 수정하지 않았으므로, OCI로 전환할 때 기존 배포 job을 함께 실행하지 않도록 전환한다. OCI 인증·state를 등록하지 않은 채 새 서버에 자동 배포하도록 만들지는 않았다.
 
 ## 4. 기존 Cloudflare 연결
 
