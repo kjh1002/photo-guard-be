@@ -50,6 +50,7 @@ services:
       SESSION_PEPPER: ${SESSION_PEPPER}
       SECRETS_KEY: ${SECRETS_KEY}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      PG_ALLOW_TEST_PARTNERS: "1"  # 로컬 개발·스모크용. 운영(infra/oci) .env 에는 두지 않는다 (보안점검 2026-10-21 #4)
 
   nginx:
     <<: *limits

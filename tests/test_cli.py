@@ -92,3 +92,15 @@ def test_settings_errors_never_echo_input_values(monkeypatch):
     with pytest.raises(SystemExit) as info:
         config.load_settings(_env_file=None)
     assert str(info.value) == "invalid settings: allowed_origins"
+
+
+def test_test_partners_require_opt_in(callback_server, monkeypatch):
+    """보안점검 2026-10-21 #4: PG_ALLOW_TEST_PARTNERS 가 없으면 test 제휴사 등록·주소 교체를 거부한다 (운영 DB의 SSRF 경로 차단)."""
+    monkeypatch.delenv("PG_ALLOW_TEST_PARTNERS")
+    with pytest.raises(SystemExit):
+        new_partner(callback=callback_server.url)
+    monkeypatch.setenv("PG_ALLOW_TEST_PARTNERS", "1")
+    partner = new_partner(callback=callback_server.url)
+    monkeypatch.delenv("PG_ALLOW_TEST_PARTNERS")
+    with pytest.raises(SystemExit):
+        cli.set_partner_urls(SimpleNamespace(partner_id=partner["id"], env="test", callback=callback_server.url, return_url="http://partner.test/back"))

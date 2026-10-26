@@ -124,10 +124,18 @@ def drop_legacy_schemas(args) -> None:
     log.info("legacy schemas dropped")
 
 
+def _guard_test_env(env: str) -> None:
+    """보안점검 2026-10-21 #4: `test` 제휴사는 사설 IP·http 콜백을 허용하므로 운영 DB에 생기면 내부망 SSRF 경로가 된다.
+    로컬 compose·스모크·시험만 PG_ALLOW_TEST_PARTNERS=1 을 두고, 운영 .env(Vault)에는 없다."""
+    if env == "test" and os.environ.get("PG_ALLOW_TEST_PARTNERS") != "1":
+        sys.exit("test partners are disabled here (set PG_ALLOW_TEST_PARTNERS=1 only in local/dev)")
+
+
 def create_partner(args, emit: bool = True) -> tuple[str, str, str]:
     """제휴사 등록. (partner_id, api_key, webhook_secret)을 돌려주고, emit이면 1회 출력한다 (스크립트는 emit=False)."""
     if not 1 <= len(args.name) <= 64 or not args.name.isprintable():
         sys.exit("name must be 1-64 printable characters")
+    _guard_test_env(args.env)
     try:
         check_url(args.return_url, args.env, resolve_host=False)
         check_url(args.callback, args.env, resolve_host=True)  # live: https·443·공인 주소만 (DNS까지 확인)
@@ -162,6 +170,7 @@ def _cidrs(values: list[str]) -> str | None:
 
 def set_partner_urls(args) -> None:
     """콜백·복귀 주소 교체 (제휴사 도메인 변경). 등록 때와 같은 검사(live: https·443·공인 주소)."""
+    _guard_test_env(args.env)
     try:
         check_url(args.return_url, args.env, resolve_host=False)
         check_url(args.callback, args.env, resolve_host=True)

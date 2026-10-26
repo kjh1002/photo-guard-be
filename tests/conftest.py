@@ -42,6 +42,7 @@ def _load_env() -> dict[str, str]:
 
 _env = _load_env()
 # 시험은 매번 모든 테이블을 비우므로 시험 전용 DB·Redis DB를 반드시 명시해야 한다 (개발 데이터 삭제 방지)
+os.environ["PG_ALLOW_TEST_PARTNERS"] = "1"  # 시험은 test 제휴사(사설 콜백)를 쓴다 (보안점검 2026-10-21 #4)
 TEST_DB = os.environ.get("PG_TEST_DB", "")
 if not re.fullmatch(r"photoguard_t[0-9]+", TEST_DB) or TEST_DB == _env["POSTGRES_DB"]:
     pytest.exit("set PG_TEST_DB=photoguard_tN (a dedicated test database) — see scripts/check.sh", returncode=2)

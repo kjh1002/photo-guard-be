@@ -143,6 +143,14 @@ curl --fail https://api.example.com/api/v1/health
 
 ## 운영·변경 주의점
 
+- **보안점검 2026-10-21 수동 적용(기존 노드 4대, cloud-init은 최초 부팅에만 돌기 때문)** — Bastion으로 각 노드에서 `sudo`로:
+  1. 컨테이너→IMDS 차단: `iptables -C DOCKER-USER -d 169.254.169.254 -j DROP 2>/dev/null || iptables -I DOCKER-USER 1 -d 169.254.169.254 -j DROP; netfilter-persistent save`
+     검증(backend): `docker compose -f /opt/photoguard/compose.yaml exec api python -c "import urllib.request as u;print(u.urlopen(u.Request('http://169.254.169.254/opc/v2/instance/',headers={'Authorization':'Bearer Oracle'}),timeout=3).status)"` → 타임아웃이어야 한다(전엔 200).
+  2. 배포 전용 계정: `useradd -m -s /bin/bash deploy; install -d -m 700 -o deploy -g deploy /home/deploy/.ssh; echo '<db2 runner 공개키>' > /home/deploy/.ssh/authorized_keys; chown deploy:deploy /home/deploy/.ssh/authorized_keys; chmod 600 /home/deploy/.ssh/authorized_keys`
+     sudoers: `install -m 0440 templates/sudoers-deploy /etc/sudoers.d/deploy && visudo -cf /etc/sudoers.d/deploy`, 스크립트: `install -D -m 0755 templates/push-fe.sh /opt/photoguard/bin/push-fe.sh`
+     (backend 노드만 push-fe.sh 가 쓰이지만 네 노드 모두 같은 파일을 둔다.) 적용 후 러너(db2)에서 `ssh deploy@<ip> sudo /opt/photoguard/release.sh x` 가 "image tag required"가 아니라 정상 인자 검사로 끝나는지, `sudo ls` 는 거부되는지 확인한다.
+  3. nginx 템플릿 변경(absolute_redirect·COOP·CSP map·`= /api`)은 `nginx.conf` 를 backend 두 대의 `/opt/photoguard/nginx.conf` 에 복사하고 `docker exec photoguard-nginx-1 nginx -c /etc/photoguard/nginx.conf -s reload`.
+
 - **DB 두 대는 읽기·쓰기 서버 두 대가 아니다.** 앱은 db1에 쓰며 db2는 비동기 standby다. 자동 failover/Sentinel/Patroni는 없다. 복제는 백업도 아니다.
 - 장애 전환은 트래픽 중지 → 기존 primary fencing(완전 중지) → standby 복제 상태/데이터 손실 범위 확인 → PostgreSQL promote / Redis `REPLICAOF NO ONE` → API Vault secret의 DB/Redis endpoint 변경 → 백엔드 secret 재수신·재기동 순으로 운영자가 수행한다. 기존 primary를 동시에 writable로 재시작하지 않는다. 기존 primary 재가입은 새 primary 기준으로 재동기화한다. IaC에는 원래 db1 endpoint가 남으므로 코드도 수정한 후 plan을 검토해야 한다.
 - WAL 256 MB 보존, replication slot 없음. 장기 단절로 WAL이 사라지면 standby를 재시드해야 한다. 무제한 WAL 증가를 막는 시연용 설정이다.

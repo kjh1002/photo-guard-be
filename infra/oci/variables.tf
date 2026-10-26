@@ -17,6 +17,11 @@ variable "name" {
   }
 }
 variable "ssh_public_key_path" { type = string }
+variable "runner_ssh_public_key" {
+  description = "배포 러너(db2 runner 계정)의 공개키. 각 노드의 deploy 계정 authorized_keys 에 들어간다 (비밀 아님). 비우면 수동 등록"
+  type        = string
+  default     = ""
+}
 variable "admin_cidrs" {
   description = "Bastion 접속 허용 공인 IPv4 CIDR. 운영자/CI runner의 고정 egress IP."
   type        = list(string)

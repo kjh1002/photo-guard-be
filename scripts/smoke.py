@@ -29,6 +29,7 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # 레포 루트에서 app 패키지를 찾는다
 os.environ.setdefault("DATABASE_URL", os.environ.get("PG_CLI_URL", ""))  # 설정 로딩용. 스모크는 svc_cli만 쓴다
 os.environ.setdefault("REDIS_URL", "redis://unused")
+os.environ.setdefault("PG_ALLOW_TEST_PARTNERS", "1")  # 스모크는 test 제휴사를 만든다 (보안점검 2026-10-21 #4). 운영 .env 에는 없음
 
 from app import cli  # noqa: E402
 

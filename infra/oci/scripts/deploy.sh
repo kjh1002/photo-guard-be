@@ -18,7 +18,7 @@ if [[ "${DEPLOY_FROM_RUNNER:-}" == 1 ]]; then
   config=$(cat "$root/deployment.json")
   oci_cmd=(oci --auth instance_principal --region "$(jq -r .region <<<"$config")")
   connect() { local ip; ip=$(jq -r --arg n "$1" '.nodes[$n].ip' <<<"$config"); shift
-    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 "ubuntu@$ip" "$(printf '%q ' "$@")"; }
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 "deploy@$ip" "$(printf '%q ' "$@")"; }  # 보안점검 2026-10-21 #3: 배포 전용 계정
 else
   : "${SSH_KEY:?export SSH_KEY=/absolute/path/to/private-key}"
   config=$(terraform -chdir="$root" output -json deployment)
@@ -31,8 +31,8 @@ lb_backend() { # <ip> <drain true|false>
   "${oci_cmd[@]}" lb backend update --load-balancer-id "$lb" --backend-set-name "$backend_set" \
     --backend-name "$1:8080" --weight 1 --backup false --offline false --drain "$2" --wait-for-state SUCCEEDED --max-wait-seconds 300 >/dev/null
 }
-push_fe() { # 컨테이너가 ./fe 를 바인드 마운트하므로 디렉터리를 바꿔치지 않고 제자리에 푼다. 해시 이름이라 묵은 파일이 남아도 무해
-  tar -czf - -C "$FE_DIST" . | connect "$1" sudo sh -c 'umask 022; mkdir -p /opt/photoguard/fe && tar -xzf - -C /opt/photoguard/fe'
+push_fe() { # 고정 스크립트(sudoers 허용 목록)로만 푼다. 컨테이너가 ./fe 를 바인드 마운트하므로 제자리에 풀고, 해시 이름이라 묵은 파일은 무해
+  tar -czf - -C "$FE_DIST" . | connect "$1" sudo /opt/photoguard/bin/push-fe.sh
 }
 # CI concurrency 또는 운영자 1인이 실행. 서로 다른 호스트에서 동시 실행 금지.
 [[ "${FE_ONLY:-}" == 1 ]] || connect db1 sudo /opt/photoguard/release.sh "$image" < "$archive"

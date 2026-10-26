@@ -1,0 +1,3 @@
+# 보안점검 2026-10-21 #3: 배포 계정은 두 명령만 root로. 그 외 sudo 불가.
+Defaults:deploy !requiretty
+deploy ALL=(root) NOPASSWD: /opt/photoguard/release.sh *, /opt/photoguard/bin/push-fe.sh
