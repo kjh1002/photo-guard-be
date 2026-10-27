@@ -85,29 +85,29 @@ for item in cf:
     y += h + 8
 
 # ---- OCI ----
-zone(632, 120, 1348, 820, "#f6f8fb", "#C74634", "OCI · 컴파트먼트 photoguard · A1 4 OCPU/24 GB · 블록 200 GB (PAYG 무료분 안)", labelbg="#C74634", logo="aws_awscloud.png")
-zone(648, 160, 940, 760, "#ffffff", C["net"], "VCN 10.42.0.0/16 · NSG 3개(lb / app / data)", labelbg=C["net"], logo="aws_vpc.png")
+zone(632, 120, 1348, 820, "#f6f8fb", "#C74634", "OCI · 컴파트먼트 photoguard", labelbg="#C74634", logo="aws_awscloud.png")
+zone(648, 160, 940, 760, "#ffffff", C["net"], "VCN · NSG 3개(lb / app / data)", labelbg=C["net"], logo="aws_vpc.png")
 # public
-zone(662, 196, 912, 120, "#f6f2ff", C["net"], "public 10.42.0.0/24 · 인터넷 게이트웨이 경로", dash=True)
-tile(678, 218, 300, 84, C["net"], "aws_alb.png", "Flexible LB 10 Mbps", "443 ingress = Cloudflare IPv4 대역만(NSG lb)", sub2="TLS 종단(modern cipher) → nginx:8080 헬스체크", fs=14)
-tile(992, 218, 290, 84, C["sec"], "aws_securityhub.png", "Bastion 서비스 (STANDARD)", "클라이언트 IP = admin_cidrs · 세션 ≤ 3시간", sub2="대상: 노드 22 (사설 IP) · 키 인증 · 세션마다 승인", fs=14)
-tile(1296, 218, 262, 84, C["net"], "aws_nat.png", "NAT GW · Service GW", "아웃바운드 80/443 (콜백·패키지)", sub2="Service GW = Vault·IMDS·OCI API 사설 경로", fs=14)
+zone(662, 196, 912, 120, "#f6f2ff", C["net"], "public 서브넷 · 인터넷 게이트웨이 경로", dash=True)
+tile(678, 218, 300, 84, C["net"], "aws_alb.png", "Flexible LB", "443 ingress = Cloudflare 대역만(NSG lb)", sub2="TLS 종단(modern cipher) → nginx:8080 헬스체크", fs=14)
+tile(992, 218, 290, 84, C["sec"], "aws_securityhub.png", "Bastion 서비스 (STANDARD)", "허용된 운영자 IP만 · 세션 시간 제한", sub2="대상: 노드 SSH(사설망) · 키 인증 · 세션마다 승인", fs=14)
+tile(1296, 218, 262, 84, C["net"], "aws_nat.png", "NAT GW · Service GW", "아웃바운드 HTTPS (콜백·패키지)", sub2="Service GW = Vault·IMDS·OCI API 사설 경로", fs=14)
 # app
-zone(662, 340, 912, 180, "#fff7f0", C["comp"], "app 10.42.10.0/24 · private · FD1/FD2 · 동적 그룹 api", dash=True, lx=1250)
-for i, (name, fd) in enumerate([("backend1 · 10.42.10.11", "FD1"), ("backend2 · 10.42.10.12", "FD2")]):
+zone(662, 340, 912, 180, "#fff7f0", C["comp"], "app 서브넷 · private · FD1/FD2 · 동적 그룹 api", dash=True, lx=1250)
+for i, (name, fd) in enumerate([("backend1", "FD1"), ("backend2", "FD2")]):
     x = 678 + i * 450
-    tile(x, 362, 430, 140, C["comp"], "nginx_logo.svg", f"{name} · A1 1 OCPU / 6 GB · {fd}", "nginx:8080 — 정적 화면 · /api 프록시 · 본문 16 KB(업로드 11 MiB) · 30 r/s · 보안 헤더·CSP",
+    tile(x, 362, 430, 140, C["comp"], "nginx_logo.svg", f"{name} · ARM VM · {fd}", "nginx — 정적 화면 · /api 프록시 · 본문 상한 · 레이트리밋 · 보안 헤더·CSP",
          sub2="api(FastAPI) 컨테이너 — read_only · cap_drop ALL · 비루트 · IMDS 차단(iptables)", fs=14)
     out.append(f'<text x="{x+62}" y="{y0 if False else 472}" font-size="11.5" fill="{C["muted"]}">세션 원장 · 노출 규칙 · 이미지 격리 자식(10초·1 GiB) · 웹훅 SSRF 검사</text>')
     for j, lg in enumerate(["python_logo.svg", "fastapi_logo.svg", "docker_logo.svg"]):
         out.append(f'<image href="{data_uri(lg)}" x="{x+360+j*20}" y="478" width="16" height="16"/>')
 # data
-zone(662, 544, 912, 356, "#fdf2fb", C["db"], "data 10.42.20.0/24 · private · FD1/FD2 · 동적 그룹 primary/standby", dash=True, lx=1190)
-tile(678, 566, 430, 96, C["db"], "postgresql_logo.svg", "db1 · 10.42.20.11 · primary · A1 1/6 · FD1", "PostgreSQL 17 — sessions 원장 · partners(키 해시·허용 IP·암호화된 웹훅 비밀)", sub2="역할 분리 svc_api / svc_cli / 관리자(migrate만) · 비밀번호는 Vault", fs=14)
+zone(662, 544, 912, 356, "#fdf2fb", C["db"], "data 서브넷 · private · FD1/FD2 · 동적 그룹 primary/standby", dash=True, lx=1190)
+tile(678, 566, 430, 96, C["db"], "postgresql_logo.svg", "db1 · primary · ARM VM · FD1", "PostgreSQL 17 — sessions 원장 · partners(키 해시·허용 IP·암호화된 웹훅 비밀)", sub2="역할 분리 svc_api / svc_cli / 관리자(migrate만) · 비밀번호는 Vault", fs=14)
 tile(678, 672, 430, 96, C["db"], "redis_logo.svg", "db1 · Redis 7", "동결 아동 스냅샷(TTL 15분) · 레이트리밋 · 업로드 슬롯 카운터", sub2="RDB/AOF 끔(디스크에 남지 않음) · 원장 보존 90일 삭제 타이머 03:30 UTC", fs=14)
-tile(1128, 566, 430, 96, C["db"], "postgresql_logo.svg", "db2 · 10.42.20.12 · standby · A1 1/6 · FD2", "PostgreSQL 스트리밍 복제 · Redis 레플리카 (NSG data↔data 5432/6379)", sub2="자동 failover 없음 — 수동 promote (대회 후 과제)", fs=14)
+tile(1128, 566, 430, 96, C["db"], "postgresql_logo.svg", "db2 · standby · ARM VM · FD2", "PostgreSQL 스트리밍 복제 · Redis 레플리카 (NSG data↔data 복제 포트만)", sub2="자동 failover 없음 — 수동 promote (대회 후 과제)", fs=14)
 tile(1128, 672, 430, 96, C["ci"], "githubactions_logo.svg", "db2 · 배포 러너 (GitHub self-hosted)", "아웃바운드만 · Run workflow 승인 뒤 ARM64 이미지 빌드", sub2="db1 migrate → backend LB drain → 교체 → 재등록 (IAM: LB use)", fs=14)
-tile(678, 788, 880, 92, "#8a8f98", "aws_guardduty.png", "노드 공통 강화 (bootstrap.sh · cloud-init)", "iptables DOCKER-USER: 컨테이너→169.254.169.254(IMDS) DROP · 외부→컨테이너 직접 유입 차단(VCN·응답만) · SSH는 VCN 안에서만",
+tile(678, 788, 880, 92, "#8a8f98", "aws_guardduty.png", "노드 공통 강화 (bootstrap.sh · cloud-init)", "iptables DOCKER-USER: 컨테이너→IMDS 차단 · 외부→컨테이너 직접 유입 차단(VCN·응답만) · SSH는 VCN 안에서만",
      sub2="deploy 계정 = sudoers 허용 명령만 · 비밀은 Vault에서 받은 .env(600)만 · Docker 로그 로컬", fs=14)
 
 # ---- OCI 보안·관리 서비스 (VCN 밖) ----
@@ -115,8 +115,8 @@ zone(1604, 160, 362, 760, "#fff5f6", C["sec"], "OCI 보안·관리 서비스 (Se
 tile(1618, 196, 334, 84, C["sec"], "aws_kms.png", "KMS 마스터 키 (Vault)", "photoguard-vault (DEFAULT) · AES-256 · SOFTWARE 보호", sub2="Secret 암호화 전용 · 키 자료는 노드에 내려가지 않음", fs=14)
 tile(1618, 290, 334, 84, C["sec"], "aws_secrets.png", "Vault Secret 3개 (api / primary / standby)", "DB·Redis 암호 · 페퍼 2종 · SECRETS_KEY(AES-GCM·표식 키)", sub2="노드가 기동 시 Instance Principal로 읽어 .env 생성", fs=14)
 tile(1618, 384, 334, 84, C["sec"], "aws_users.png", "IAM · 동적 그룹 3 · 정책", "노드를 인스턴스 OCID로 묶고 역할별 권한만 부여", sub2="자기 Secret 1개만 read · standby만 LB use · 자격증명 파일 없음", fs=14)
-tile(1618, 478, 334, 84, C["sec"], "aws_securityhub.png", "Bastion 서비스 (관리 플레인)", "세션 생성은 OCI API(운영자 IAM 사용자) · 허용 IP 목록", sub2="SSH 포트 포워딩 세션 → 노드 사설 IP:22 · 자동 만료", fs=14)
-tile(1618, 572, 334, 84, C["mgmt"], "aws_cloudwatch.png", "Logging · Monitoring", "LB 오류 로그 30일 · 노드 CPU 알람(토픽 지정 시)", sub2="앱 security_event 로그 — 토큰·사진·이름 미기록", fs=14)
+tile(1618, 478, 334, 84, C["sec"], "aws_securityhub.png", "Bastion 서비스 (관리 플레인)", "세션 생성은 OCI API(운영자 IAM 사용자) · 허용 IP 목록", sub2="SSH 포트 포워딩 세션 → 노드(사설망) · 자동 만료", fs=14)
+tile(1618, 572, 334, 84, C["mgmt"], "aws_cloudwatch.png", "Logging · Monitoring", "LB 오류 로그 보존 · 노드 CPU 알람(토픽 지정 시)", sub2="앱 security_event 로그 — 토큰·사진·이름 미기록", fs=14)
 tile(1618, 666, 334, 84, C["mgmt"], "aws_cloudtrail.png", "Audit · IaC 이력", "OCI Audit(테넌시 기본) — 콘솔·API 호출 기록", sub2="Terraform 코드 + deployment.json 으로 구성 변경 추적", fs=14)
 tile(1618, 760, 334, 84, "#8a8f98", "aws_s3.png", "미생성 (선택 서비스)", "Object Storage · Queue · Email Delivery 없음", sub2="→ 사진·큐·메일 저장소 자체가 존재하지 않음", fs=14)
 
@@ -132,7 +132,7 @@ out.append(f'<path d="M678 440 H616 V560 H302" fill="none" stroke="{C["parent"]}
 out.append(f'<text x="360" y="612" font-size="12" fill="{C["parent"]}">⑦ 서명 콜백(HTTPS·공인 IP만·NAT GW 경유) · ⑧ 복귀 URL</text>')
 # 운영자 → Bastion → 노드
 out.append(f'<path d="M296 680 H612 V102 H1100 V218" fill="none" stroke="{C["sec"]}" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#arr)"/>')
-out.append(f'<text x="1010" y="192" font-size="12" font-weight="700" fill="{C["sec"]}">운영자 SSH → Bastion 세션(허용 IP · ≤3h) → 노드 22</text>')
+out.append(f'<text x="1010" y="192" font-size="12" font-weight="700" fill="{C["sec"]}">운영자 SSH → Bastion 세션(허용 IP · 시간 제한) → 노드</text>')
 arrow(1137, 302, 1137, 362, color=C["sec"], dash=True)                      # Bastion → backend
 # Vault → 노드 (.env)
 out.append(f'<path d="M1618 332 H1596 V400 H1574" fill="none" stroke="{C["sec"]}" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#arr)"/>')
