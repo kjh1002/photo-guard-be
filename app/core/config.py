@@ -1,4 +1,5 @@
 import base64
+import os
 import binascii
 import re
 from functools import lru_cache
@@ -67,3 +68,9 @@ def load_settings(**overrides) -> Settings:
 @lru_cache
 def get_settings() -> Settings:
     return load_settings()
+
+
+def test_partners_allowed() -> bool:
+    """`test` 제휴사(http·사설 IP 콜백 허용)는 로컬 개발·시험에서만. 운영 .env(Vault)에는 이 변수가 없다.
+    등록(cli)과 전송(webhook) 양쪽이 같은 스위치를 본다 (보안점검 2026-10-27: 내부망 SSRF 오라클 차단)."""
+    return os.environ.get("PG_ALLOW_TEST_PARTNERS") == "1"

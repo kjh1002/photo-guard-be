@@ -28,7 +28,7 @@ from pathlib import Path
 from sqlalchemy import create_engine, delete, func, select, text
 from sqlalchemy.orm import Session as DbSession
 
-from app.core.config import get_settings
+from app.core.config import get_settings, test_partners_allowed
 from app.core.errors import InvalidImage
 from app.core.security import partner_key_hash, seal_secret
 from app.core.webhook import CallbackUrlError, check_url
@@ -127,7 +127,7 @@ def drop_legacy_schemas(args) -> None:
 def _guard_test_env(env: str) -> None:
     """보안점검 2026-10-21 #4: `test` 제휴사는 사설 IP·http 콜백을 허용하므로 운영 DB에 생기면 내부망 SSRF 경로가 된다.
     로컬 compose·스모크·시험만 PG_ALLOW_TEST_PARTNERS=1 을 두고, 운영 .env(Vault)에는 없다."""
-    if env == "test" and os.environ.get("PG_ALLOW_TEST_PARTNERS") != "1":
+    if env == "test" and not test_partners_allowed():
         sys.exit("test partners are disabled here (set PG_ALLOW_TEST_PARTNERS=1 only in local/dev)")
 
 

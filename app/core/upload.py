@@ -4,6 +4,9 @@
   (시큐어코딩가이드 보안기능-중요정보 평문저장).
 - 본문 전체 수신에 30초 기한. nginx client_body_timeout은 읽기 사이 무응답 시간만 제한한다.
 - 슬롯: 프로세스당 4개 + 세션당 1개(Redis SET NX). 모두 비대기 획득, 초과 시 즉시 503. 콜백 종료까지 보유한다.
+- 제휴사당 동시 업로드 상한(PER_PARTNER_UPLOADS, Redis 카운터+TTL): 한 테넌트가 느린 업로드로 전역 슬롯을 다 차지해
+  다른 테넌트의 완료를 막지 못하게 한다 (보안점검 2026-10-27 medium). 본문은 이 상한 안에서 먼저 다 받고, 전역 슬롯은
+  그 뒤 처리(정규화·전송) 단계에서만 잡는다.
 """
 
 import asyncio
@@ -26,6 +29,7 @@ MultiPartParser.spool_max_size = 11 * 1024 * 1024
 log = logging.getLogger("photoguard")
 MAX_UPLOADS = 4
 _upload_slots = threading.BoundedSemaphore(MAX_UPLOADS)
+PER_PARTNER_UPLOADS = 2  # 전역 4보다 작게: 한 제휴사가 전역 슬롯을 독점할 수 없다
 UPLOAD_DEADLINE_SECONDS = 30.0
 # 세션당 동시 완료 1개(모든 프로세스 공통). 수신 30초 + 정규화 10초 + 콜백 20초보다 길게, 끝나면 즉시 해제
 SESSION_LOCK_SECONDS = 90
@@ -57,6 +61,41 @@ async def _receive_form(request: Request) -> tuple[bytes, str, dict[str, str]]:
             fields[key] = value
         data = await upload.read(MAX_BYTES + 1)
         return data, upload.content_type or "", fields
+
+
+class PartnerUploadSlot:
+    """제휴사별 동시 업로드 상한 (모든 프로세스 공통, Redis INCR + TTL). 초과·Redis 장애는 503 (fail-closed)."""
+
+    def __init__(self, partner_id: str):
+        self._key = f"upload-partner:{partner_id}"
+        self._held = False
+
+    def _acquire(self) -> bool:
+        client = redis_client()
+        pipe = client.pipeline()
+        pipe.incr(self._key)
+        pipe.expire(self._key, SESSION_LOCK_SECONDS)  # 해제를 못 해도 상한 시간 뒤 풀린다
+        count = int(pipe.execute()[0])
+        if count > PER_PARTNER_UPLOADS:
+            client.decr(self._key)
+            return False
+        return True
+
+    def _release(self) -> None:
+        try:
+            if int(redis_client().decr(self._key)) <= 0:  # 마지막 해제(또는 TTL로 먼저 사라진 뒤)면 키 자체를 지운다
+                redis_client().delete(self._key)
+        except RedisError:
+            log.warning("partner upload counter release failed")  # TTL로 해제
+
+    async def __aenter__(self):
+        if not await run_in_threadpool(redis_call, self._acquire):
+            raise Busy()
+        self._held = True
+
+    async def __aexit__(self, *exc):
+        if self._held:
+            await run_in_threadpool(self._release)
 
 
 class UploadSlot:

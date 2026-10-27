@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from app.core.config import get_settings
+from app.core.config import get_settings, test_partners_allowed
 from app.core.db import transaction
 from app.core.security import open_secret
 from app.models import Partner
@@ -250,6 +250,10 @@ def deliver(partner_id: str, session_id: str, payload: dict, photo: bytes) -> Ou
     partner = _fresh_partner(partner_id)
     if partner is None:
         return Outcome("failed", 0, "PARTNER_SUSPENDED")
+    if partner.env == "test" and not test_partners_allowed():
+        # 보안점검 2026-10-27: test 콜백은 http·사설 IP를 허용하므로, 운영에 test 행이 남아 있어도 전송 시점에 막는다
+        log.warning("test partner callback blocked session=%s", session_id)
+        return Outcome("failed", 0, "CALLBACK_BLOCKED")
     try:
         scheme, host, port, target = parse_url(partner.callback_url, partner.env)
         ip = _resolve_within(host, port, partner.env, deadline)

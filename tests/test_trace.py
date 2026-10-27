@@ -101,3 +101,17 @@ def test_origin_header_not_required_for_server_to_server_trace(partner):
     r = bearer(partner["key"]).post(TRACE, files={"file": ("x.jpg", textured_jpeg(), "image/jpeg")},
                                     headers={"Origin": "https://elsewhere.example"})
     assert r.status_code == 200 and ORIGIN not in r.text
+
+
+def test_low_agreement_candidates_are_ignored(partner, callback_server, monkeypatch):
+    """보안점검 2026-10-27: 비트 일치도가 하한 아래인 후보(우연 일치)는 세션으로 판정하지 않는다."""
+    from app.core import jobs
+    from app.services import api as api_module
+    from tests.conftest import session_row
+
+    session_id, photo = deliver_photo(partner, callback_server)
+    token = bytes(session_row(session_id)["mark_token"])
+    monkeypatch.setattr(jobs, "extract_isolated", lambda data, mime, sizes: [(800, 600, token, api_module.TRACE_MIN_AGREEMENT - 0.01)])
+    assert post_trace(partner["key"], photo).json() == {"found": False}
+    monkeypatch.setattr(jobs, "extract_isolated", lambda data, mime, sizes: [(800, 600, token, api_module.TRACE_MIN_AGREEMENT)])
+    assert post_trace(partner["key"], photo).json()["found"] is True

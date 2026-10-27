@@ -1,0 +1,5 @@
+# 공식 가이드 텍스트 추출본의 예제 코드 (실제 비밀 아님)
+80e4d11ea00de9890ead48d706920a5690f32f9a:docs/참고/text/소프트웨어_개발보안_가이드(2021.12.29).txt:generic-api-key:11320
+80e4d11ea00de9890ead48d706920a5690f32f9a:docs/참고/text/소프트웨어_보안약점_진단가이드(2021).txt:generic-api-key:9867
+# 보안점검 샌드박스 기록의 더미 키 (pk_test_cp_dummy000_DUMMYKEY, 실제 비밀 아님)
+72410f95394df47a233c14223fb6b22a145f6fe7:docs/보안점검/2026-10-27_cloudflare-security-audit/photo-guard-be/agents/h-be-sdkclient/artifacts/check-1.txt:generic-api-key:36

@@ -478,3 +478,14 @@ def test_upload_slot_busy_when_session_lock_held(partner, callback_server):
         upload._upload_slots.release()
     assert all(slots)  # 거부 경로도 프로세스 슬롯을 반납했다
     assert complete(created["session_token"], ["k-1"]).json()["result"] == "delivered"
+
+
+def test_test_partner_callback_blocked_at_send_time_without_opt_in(partner, callback_server, monkeypatch):
+    """보안점검 2026-10-27: 운영(PG_ALLOW_TEST_PARTNERS 없음)에 test 제휴사 행이 남아 있어도 콜백을 보내지 않는다."""
+    created = open_session(partner["key"])
+    monkeypatch.delenv("PG_ALLOW_TEST_PARTNERS")
+    r = complete(created["session_token"], ["k-1"])
+    assert r.status_code == 200 and r.json()["result"] == "failed", r.text
+    row = session_row(created["session_id"])
+    assert (row["state"], row["error_code"], row["delivery_attempts"]) == ("failed", "CALLBACK_BLOCKED", 0)
+    assert len(callback_server.received) == 0

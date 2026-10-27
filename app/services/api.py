@@ -41,7 +41,7 @@ from app.core.errors import (
     SessionProcessing,
 )
 from app.core.security import check_origin, keyed_hash, open_secret, rate_limit, seal_secret, security_event
-from app.core.upload import SESSION_LOCK_SECONDS, UploadSlot, receive_upload
+from app.core.upload import SESSION_LOCK_SECONDS, PartnerUploadSlot, UploadSlot, receive_upload
 from app.models import RULES_VERSION, TERMINAL_STATES, Partner, Session
 from photoguard.image import NormalizedImage
 
@@ -55,6 +55,7 @@ COMPLETE_PER_SESSION = 10
 COMPLETE_PER_PARTNER, COMPLETE_PARTNER_WINDOW = 300, 600
 TRACE_PER_PARTNER, TRACE_WINDOW = 10, 60
 TRACE_SIZE_CANDIDATES = 16
+TRACE_MIN_AGREEMENT = 0.75  # 64비트 토큰 비트 일치도 하한. 무작위 사진은 ~0.5, 정상 추출은 0.9 이상
 Mode = Literal["group", "individual"]
 _IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _IDEM_AAD = b"idem_response"
@@ -285,21 +286,24 @@ async def complete(request: Request, s: SessionDep) -> dict:
         raise await run_in_threadpool(_not_moved, partner, s, SessionProcessing())  # 동시 완료: 선점한 요청 하나만 진행
     reopen = True
     try:
-        async with UploadSlot(s.id):
-            snapshot = await run_in_threadpool(sessions.get_snapshot, s.id)
-            if snapshot is None:
-                raise SessionGone()
+        # 제휴사별 상한 안에서 본문을 먼저 다 받고, 프로세스 전역 슬롯은 처리 단계에서만 잡는다 (보안점검 2026-10-27:
+        # 한 테넌트의 느린 업로드가 전역 슬롯을 점유해 다른 테넌트를 막지 못하게)
+        async with PartnerUploadSlot(s.partner_id):
             data, mime, fields = await receive_upload(request)
-            try:
-                meta = CompleteIn.model_validate(fields)
-            except ValidationError as exc:
-                raise RequestValidationError(exc.errors()) from None  # 처리기가 필드 위치만 응답
-            exposed = check_rules(snapshot["children"], s.modes.split(","), meta)
-            mark = secrets.token_bytes(8)
-            image = await run_in_threadpool(jobs.normalize_isolated, data, mime, mark)
-            del data
-            reopen = False  # 이 뒤는 전송 결과를 원장에 기록한다. 전송 전 확정 실패만 opened로 복귀한다
-            result = await run_in_threadpool(_deliver_and_record, partner, s, attempt, meta, exposed, image, mark)
+            async with UploadSlot(s.id):
+                snapshot = await run_in_threadpool(sessions.get_snapshot, s.id)
+                if snapshot is None:
+                    raise SessionGone()
+                try:
+                    meta = CompleteIn.model_validate(fields)
+                except ValidationError as exc:
+                    raise RequestValidationError(exc.errors()) from None  # 처리기가 필드 위치만 응답
+                exposed = check_rules(snapshot["children"], s.modes.split(","), meta)
+                mark = secrets.token_bytes(8)
+                image = await run_in_threadpool(jobs.normalize_isolated, data, mime, mark)
+                del data
+                reopen = False  # 이 뒤는 전송 결과를 원장에 기록한다. 전송 전 확정 실패만 opened로 복귀한다
+                result = await run_in_threadpool(_deliver_and_record, partner, s, attempt, meta, exposed, image, mark)
     finally:
         if reopen:
             await run_in_threadpool(_reopen, s.id, attempt)
@@ -353,13 +357,16 @@ def _deliver_and_record(partner: Partner, s: Session, attempt: str, meta: Comple
 async def trace(request: Request, partner: PartnerDep) -> dict:
     """유출 의심 사진에서 비가시 토큰을 읽어 이 제휴사의 세션을 찾는다. 사진은 저장하지 않는다 (외부API설계 §12)."""
     await run_in_threadpool(rate_limit, "trace", partner.id, TRACE_PER_PARTNER, TRACE_WINDOW)
-    async with UploadSlot(f"trace-{partner.id}"):
+    async with PartnerUploadSlot(partner.id):  # complete와 같은 제휴사별 상한 → 본문 수신 → 전역 슬롯
         data, mime, fields = await receive_upload(request)
         if fields:
             raise RequestValidationError([{"loc": ("body", "field")}])
-        sizes = await run_in_threadpool(sessions.recent_sizes, partner.id, TRACE_SIZE_CANDIDATES)
-        marks = await run_in_threadpool(jobs.extract_isolated, data, mime, sizes)
-        del data
+        async with UploadSlot(f"trace-{partner.id}"):
+            sizes = await run_in_threadpool(sessions.recent_sizes, partner.id, TRACE_SIZE_CANDIDATES)
+            marks = await run_in_threadpool(jobs.extract_isolated, data, mime, sizes)
+            del data
+    # 일치도가 낮은 후보는 우연 일치로 보고 쓰지 않는다 (보안점검 2026-10-27: trace 결과는 증거가 아니라 조사 단서)
+    marks = [m for m in marks if m[3] >= TRACE_MIN_AGREEMENT]
     found = await run_in_threadpool(sessions.find_by_marks, partner.id, [m[2] for m in marks])
     if found is None:
         security_event("trace_not_found", partner=partner.id)

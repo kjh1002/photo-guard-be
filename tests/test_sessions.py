@@ -397,3 +397,27 @@ def test_individual_mode_exactly_one_child(partner, callback_server):
     assert r.status_code == 200 and r.json()["result"] == "delivered"
     payload = json.loads(callback_server.received[-1]["body"].split(b"\r\n\r\n")[1].split(b"\r\n--")[0])
     assert payload["mode"] == "individual" and payload["exposed_child_ids"] == ["k-2"]
+
+
+def test_partner_upload_cap_is_per_tenant(partner):
+    """보안점검 2026-10-27: 제휴사별 동시 업로드 상한. 한 제휴사가 상한에 닿아도 다른 제휴사는 영향이 없고,
+    상한에 걸린 완료는 503 BUSY 뒤 세션이 opened로 복귀한다."""
+    from app.core import upload
+    from tests.conftest import complete, new_partner, session_row
+
+    held = [upload.PartnerUploadSlot(partner["id"]) for _ in range(upload.PER_PARTNER_UPLOADS)]
+    assert all(slot._acquire() for slot in held)  # A가 상한까지 점유
+    assert upload.PartnerUploadSlot(partner["id"])._acquire() is False  # 상한 초과는 즉시 거부
+    try:
+        other = new_partner(callback=partner["callback"], name="다른회사")
+        mine = open_session(partner["key"])
+        r = complete(mine["session_token"], ["k-1"])
+        assert r.status_code == 503 and r.json()["code"] == "BUSY"
+        assert session_row(mine["session_id"])["state"] == "opened"  # 전송 전 실패 → 재시도 가능
+        theirs = open_session(other["key"])
+        assert complete(theirs["session_token"], ["k-1"]).status_code == 200  # 다른 테넌트는 정상
+    finally:
+        for slot in held:
+            slot._release()
+    assert complete(mine["session_token"], ["k-1"]).status_code == 200  # 해제 뒤 A도 정상
+    assert not redis_client().keys("upload-partner:*")  # 마지막 해제 뒤 카운터 키가 남지 않는다
