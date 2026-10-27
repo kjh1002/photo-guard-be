@@ -21,9 +21,9 @@ body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>OWASP 항목</th>)', r'<table cl
 m = re.search(r'<h1[^>]*>.*?</h1>\s*<h2[^>]*>(.*?)</h2>\s*<p>.*?</p>\s*(<table>.*?</table>)(.*?)(?=<h2[^>]*>목차</h2>)', body, re.S)
 if not m:
     raise SystemExit('원고의 표지 또는 목차 구조를 찾을 수 없습니다.')
-project, metadata, preface = m.groups()
+project, metadata, _ = m.groups()
 items = dict(re.findall(r'<tr>\s*<td>(.*?)</td>\s*<td>(.*?)</td>\s*</tr>', metadata, re.S))
-required = ['팀명', '개발언어', '프로젝트 소개', '팀원별 역할', '작성 기준일', '구현 확인 범위']
+required = ['팀명', '개발언어', '프로젝트 소개', '팀원별 역할']
 if not all(key in items for key in required):
     raise SystemExit('원고의 표지 정보가 누락되었습니다.')
 cover = f'''<section class="cover"><div class="cover-title">소프트웨어개발보안경진대회 개발기획서</div>
@@ -34,7 +34,7 @@ cover = f'''<section class="cover"><div class="cover-title">소프트웨어개�
 <tr><th>프로젝트 소개</th><td colspan="3">{items['프로젝트 소개']}</td></tr>
 <tr><th>팀 소개 및<br>팀원별 역할</th><td colspan="3">2인 팀이 설계 검토와 통합 시연을 공동 수행한다.<br>팀원 A: 프론트엔드·사진 편집기·UX<br>팀원 B: 백엔드·연동 SDK·인프라·보안 검증</td></tr></table>
 <p class="cover-note">※ 본문 화면의 사진 속 인물은 AI로 생성한 가상 인물이며 실제 아동이 아닙니다.</p>
-<p class="cover-note">작성 기준일: {items['작성 기준일']}<br>구현 확인 범위: {items['구현 확인 범위']}</p>{preface}</section>'''
+</section>'''
 body = cover + body[m.end():]
 # 원본 표지 다음의 목차는 요청에 따라 별도 페이지로 구성한다.
 body = re.sub(r'(<h2[^>]*>목차</h2>)(.*?)(?=<h2[^>]*>1\. 추진)',
@@ -62,7 +62,6 @@ body { margin:0; }
 .cover-table th { background:#e9e9e9; text-align:center; font-weight:bold; }
 .cover-table tr:first-child td { font-weight:bold; }
 .cover-note { font-size:9pt; color:#555; line-height:1.45; margin:10pt 0; }
-.cover > p:not(.cover-note) { font-size:10pt; line-height:1.55; }
 .toc { break-after:page; font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:11pt; }
 .toc h2 { background:#2b5943; color:white; text-align:center; font-weight:normal; font-size:20pt; padding:12pt; margin:0 0 18pt; }
 .toc ol { padding-left:20pt; } .toc li { margin:5pt 0; } .toc ul { margin:3pt 0 9pt; padding-left:17pt; }
