@@ -1,0 +1,17 @@
+CMD: bash run-fe.sh sh -c "npx vite build >/dev/null 2>&1; echo build_exit=$?; ls dist dist/assets; grep -l -E \"s_dev|installMock|가상 알림장\" -r dist || echo NO_MOCK_IN_DIST; grep -o -E \"#\\/dev[^\\\"]{0,40}\" -r dist | head -3; ls dist/mediapipe/wasm 2>&1 | head"
+LIMITS: no network, 1GiB mem, 1 CPU, 128 pids, 300s, read-only rootfs, cap-drop ALL
+--- OUTPUT ---
+build_exit=0
+dist:
+assets
+favicon.svg
+icons.svg
+index.html
+models
+robots.txt
+
+dist/assets:
+index-Bcmzzep7.js
+index-CRa4nbPU.css
+NO_MOCK_IN_DIST
+ls: cannot access 'dist/mediapipe/wasm': No such file or directory

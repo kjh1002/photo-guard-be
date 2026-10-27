@@ -1,0 +1,52 @@
+COMMAND: bash C:/Users/Administrator/security-audit-skill/_sandbox/run-fe.sh sh -c '<snippet below>'
+LIMITS: no network, read-only rootfs, tmpfs /work, cap-drop ALL, 1GiB mem, 1 CPU, 128 pids, 300s
+SNIPPET:
+cat > /work/nav-check.test.ts <<"EOF"
+import { test } from "vitest"
+import { readFileSync } from "node:fs"
+import { parseSessionToken } from "./src/token"
+const src = readFileSync("src/pages/SessionPage.tsx", "utf8")
+const re = new RegExp(/if \(\/(.+?)\/\.test\(url\)\)/.exec(src)![1])
+test("goBack scheme gate", () => {
+  const cases = ["javascript:alert(1)", " javascript:alert(1)", "\tjavascript:alert(1)", "JAVASCRIPT:alert(1)", "data:text/html,x", "//evil.example", "https:/x", "java\nscript:alert(1)", "\u0000https://a", "https://partner.example/r", "http://a\njavascript:x", "HTTPS://a"]
+  for (const c of cases) { let proto; try { proto = new URL(c).protocol } catch { proto = "INVALID (assign would throw)" } ; console.log(JSON.stringify(c), "gate:", re.test(c), "whatwg protocol:", proto) }
+})
+test("token parser", () => {
+  const cases = ["#/s/st_AAAAAAAAAAAAAAAA", "#/s/st_AAAAAAAAAAAAAAAA\n", "#/s/st_AAAAAAAAAAAAAAAA?x", "#/s/st_short", "#/s/st_AAAAAAAAAAAAAAAA/../x"]
+  for (const c of cases) console.log(JSON.stringify(c), "->", parseSessionToken(c))
+})
+EOF
+cd /work && NO_COLOR=1 npx vitest run nav-check.test.ts 2>&1
+OUTPUT:
+
+ RUN  v5.0.4 /work
+
+stdout | nav-check.test.ts > goBack scheme gate
+"javascript:alert(1)" gate: false whatwg protocol: javascript:
+" javascript:alert(1)" gate: false whatwg protocol: javascript:
+"\tjavascript:alert(1)" gate: false whatwg protocol: javascript:
+"JAVASCRIPT:alert(1)" gate: false whatwg protocol: javascript:
+"data:text/html,x" gate: false whatwg protocol: data:
+"//evil.example" gate: false whatwg protocol: INVALID (assign would throw)
+"https:/x" gate: false whatwg protocol: https:
+"java\nscript:alert(1)" gate: false whatwg protocol: javascript:
+"\u0000https://a" gate: false whatwg protocol: https:
+"https://partner.example/r" gate: true whatwg protocol: https:
+"http://a\njavascript:x" gate: true whatwg protocol: INVALID (assign would throw)
+"HTTPS://a" gate: false whatwg protocol: https:
+
+stdout | nav-check.test.ts > token parser
+"#/s/st_AAAAAAAAAAAAAAAA" -> st_AAAAAAAAAAAAAAAA
+"#/s/st_AAAAAAAAAAAAAAAA\n" -> null
+"#/s/st_AAAAAAAAAAAAAAAA?x" -> null
+"#/s/st_short" -> null
+"#/s/st_AAAAAAAAAAAAAAAA/../x" -> null
+
+ ✓ nav-check.test.ts (2 tests) 3ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  08:59:30
+   Duration  160ms (transform 47%, import 42%, tests 6%, worker 5%, environment 1%)
+
+EXIT: 0

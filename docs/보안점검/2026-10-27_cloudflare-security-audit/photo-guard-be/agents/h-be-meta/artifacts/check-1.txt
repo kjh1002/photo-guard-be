@@ -1,0 +1,39 @@
+COMMAND: bash _sandbox/run-be.sh <scratch> python -I -c "import sys; sys.path.insert(0,'/target'); exec(open('/scratch/meta_check.py').read())"
+LIMITS: run-be.sh no-DB runner (network none, read-only target, cap-drop ALL, mem/cpu/pids/fsize/time limits)
+INPUT (meta_check.py):
+# Bounded check: does any upload metadata survive photoguard.image.normalize?
+from io import BytesIO
+from PIL import Image, PngImagePlugin
+from photoguard.image import normalize, _jpeg_segments
+MARKERS = [b"SECRETGPS", b"SECRETXMP", b"SECRETCOM", b"SECRETICC", b"SECRETPNG", b"SECRETTRAIL", b"SECRETAPP15", b"SECRETJFXX"]
+def base(mode="RGB"):
+    return Image.new(mode, (64, 48), (120, 30, 200) if mode == "RGB" else (120, 30, 200, 128))
+def jpeg_full():
+    im = base(); ex = Image.Exif(); ex[0x010E] = "SECRETGPS desc"; ex[0x0112] = 6
+    gps = ex.get_ifd(0x8825); gps[2] = (37.0, 33.0, 0.0)
+    b = BytesIO(); im.save(b, "JPEG", exif=ex.tobytes(), icc_profile=b"SECRETICC" + b"\0" * 200, comment=b"SECRETCOM")
+    d = b.getvalue()
+    xmp = b"http://ns.adobe.com/xap/1.0/\x00<x>SECRETXMP</x>"
+    app1 = b"\xff\xe1" + (len(xmp) + 2).to_bytes(2, "big") + xmp
+    app15 = b"\xff\xef" + (13).to_bytes(2, "big") + b"SECRETAPP15"
+    jfxx = b"JFXX\x00\x10SECRETJFXX"
+    app0 = b"\xff\xe0" + (len(jfxx) + 2).to_bytes(2, "big") + jfxx
+    return d[:2] + app1 + app15 + app0 + d[2:] + b"SECRETTRAIL"
+def png_full(mode="RGBA"):
+    info = PngImagePlugin.PngInfo(); info.add_text("c", "SECRETPNG"); info.add_itxt("x", "SECRETXMP", zip=True)
+    b = BytesIO(); base(mode).save(b, "PNG", pnginfo=info, icc_profile=b"SECRETICC" + b"\0" * 200); return b.getvalue()
+for name, data, mime in [("jpeg_all_meta", jpeg_full(), "image/jpeg"), ("png_rgba_meta", png_full(), "image/png"), ("png_rgb_meta", png_full("RGB"), "image/png")]:
+    for tok in (None, b"\x01" * 8):
+        out = normalize(data, mime, tok)
+        segs = [hex(m) for m, _ in _jpeg_segments(out.jpeg)]
+        leaked = [m.decode() for m in MARKERS if m in out.jpeg]
+        app0 = [p for m, p in _jpeg_segments(out.jpeg) if m == 0xE0]
+        print(name, "token" if tok else "notoken", "in_found=", out.input_metadata_found, "size=", out.width, out.height,
+              "segments=", segs, "app0_len=", [len(p) for p in app0], "after_EOI=", len(out.jpeg) - (out.jpeg.rfind(b"\xff\xd9") + 2), "leaked=", leaked)
+OUTPUT:
+jpeg_all_meta notoken in_found= True size= 48 64 segments= ['0xe0', '0xdb', '0xdb', '0xc0', '0xc4', '0xc4', '0xc4', '0xc4', '0xda'] app0_len= [14] after_EOI= 0 leaked= []
+jpeg_all_meta token in_found= True size= 48 64 segments= ['0xe0', '0xdb', '0xdb', '0xc0', '0xc4', '0xc4', '0xc4', '0xc4', '0xda'] app0_len= [14] after_EOI= 0 leaked= []
+png_rgba_meta notoken in_found= True size= 64 48 segments= ['0xe0', '0xdb', '0xdb', '0xc0', '0xc4', '0xc4', '0xc4', '0xc4', '0xda'] app0_len= [14] after_EOI= 0 leaked= []
+png_rgba_meta token in_found= True size= 64 48 segments= ['0xe0', '0xdb', '0xdb', '0xc0', '0xc4', '0xc4', '0xc4', '0xc4', '0xda'] app0_len= [14] after_EOI= 0 leaked= []
+png_rgb_meta notoken in_found= True size= 64 48 segments= ['0xe0', '0xdb', '0xdb', '0xc0', '0xc4', '0xc4', '0xc4', '0xc4', '0xda'] app0_len= [14] after_EOI= 0 leaked= []
+png_rgb_meta token in_found= True size= 64 48 segments= ['0xe0', '0xdb', '0xdb', '0xc0', '0xc4', '0xc4', '0xc4', '0xc4', '0xda'] app0_len= [14] after_EOI= 0 leaked= []

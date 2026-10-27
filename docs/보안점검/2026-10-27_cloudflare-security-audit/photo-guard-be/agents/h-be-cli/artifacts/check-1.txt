@@ -1,0 +1,67 @@
+# check-1: DB role grants and privilege denials after app.cli migrate (security.sql)
+# command: bash _sandbox/run-be-pod.sh h-be-cli <scratch> python -m pytest -q -s -p no:cacheprovider -W ignore::DeprecationWarning /scratch/test_check1.py
+# limits: --network none loopback only, read-only rootfs, cap-drop ALL, 1GiB mem, 1 CPU, 128 pids, 64MiB fsize, 600s; env HOME=/scratch PYTHONPATH=/target PG_TEST_DB=photoguard_t1 REDIS_TEST_DB=2; dummy random .env
+# input (harness):
+from tests.conftest import *  # noqa
+import os
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import ProgrammingError
+
+
+def _try(url, sql):
+    e = create_engine(url, hide_parameters=True)
+    try:
+        with e.begin() as c:
+            c.execute(text(sql))
+        return "ALLOWED"
+    except ProgrammingError as exc:
+        return "DENIED:" + type(exc.orig).__name__
+    finally:
+        e.dispose()
+
+
+def test_grants_and_denials():
+    with admin_engine.connect() as c:
+        rows = c.execute(text(
+            "select grantee, table_name, string_agg(privilege_type, ',' order by privilege_type) "
+            "from information_schema.role_table_grants where table_schema='public' "
+            "and grantee in ('svc_api','svc_cli','PUBLIC') group by 1,2 order by 1,2")).all()
+        for r in rows:
+            print("GRANT", tuple(r))
+        for r in c.execute(text("select rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolinherit "
+                                "from pg_roles where rolname like 'svc_%' order by 1")):
+            print("ROLE", tuple(r))
+    api, cli = os.environ["DATABASE_URL"], os.environ["PG_CLI_URL"]
+    checks = {
+        "svc_api DELETE sessions": _try(api, "DELETE FROM sessions WHERE false"),
+        "svc_api UPDATE partners": _try(api, "UPDATE partners SET name=name WHERE false"),
+        "svc_api CREATE TABLE": _try(api, "CREATE TABLE public.x_probe(i int)"),
+        "svc_cli UPDATE sessions": _try(cli, "UPDATE sessions SET state=state WHERE false"),
+        "svc_cli INSERT sessions": _try(cli, "INSERT INTO sessions SELECT * FROM sessions WHERE false"),
+        "svc_cli CREATE TABLE": _try(cli, "CREATE TABLE public.x_probe(i int)"),
+    }
+    for k, v in checks.items():
+        print("CHECK", k, "=>", v)
+    assert all(v.startswith("DENIED") for v in checks.values())
+# output:
+GRANT ('svc_api', 'partners', 'SELECT')
+GRANT ('svc_api', 'sessions', 'INSERT,SELECT,UPDATE')
+GRANT ('svc_cli', 'partners', 'DELETE,INSERT,SELECT,UPDATE')
+GRANT ('svc_cli', 'sessions', 'DELETE,SELECT')
+ROLE ('svc_api', False, False, False, False, False)
+ROLE ('svc_cli', False, False, False, False, False)
+CHECK svc_api DELETE sessions => DENIED:InsufficientPrivilege
+CHECK svc_api UPDATE partners => DENIED:InsufficientPrivilege
+CHECK svc_api CREATE TABLE => DENIED:InsufficientPrivilege
+CHECK svc_cli UPDATE sessions => DENIED:InsufficientPrivilege
+CHECK svc_cli INSERT sessions => DENIED:InsufficientPrivilege
+CHECK svc_cli CREATE TABLE => DENIED:InsufficientPrivilege
+.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 1.11s

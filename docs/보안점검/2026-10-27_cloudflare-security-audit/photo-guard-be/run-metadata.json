@@ -1,0 +1,41 @@
+{
+  "run_id": "photo-guard-be/run-1",
+  "repo": "2026-KISA-PURPLETEAM/photo-guard-be",
+  "target": "C:/Users/Administrator/AppData/Local/Temp/claude/C--Users-Administrator/e31f9abb-d18f-4436-a051-8467c26467e9/scratchpad/targets/photo-guard-be",
+  "source_ref": {
+    "commit": "3026e1127c0d04fb11d95ad22da627e16bae44c4",
+    "dirty": false
+  },
+  "profile": "standard",
+  "scope_paths": [
+    "."
+  ],
+  "budget": null,
+  "execution_policy": "sandboxed-source-and-local-only",
+  "sandbox": "Docker Desktop (WSL2) container: --network none, --read-only target bind mount, --read-only rootfs, tmpfs scratch, --memory/--cpus/--pids-limit, empty env via --env-file of allowlist, --stop-timeout; dependency image prepared by parent from hash-locked requirements before any target execution",
+  "companion_files": [
+    "WEB-PROTOCOL-AND-AUTH.md",
+    "CLIENT-SIDE.md",
+    "DATA-ISOLATION-AND-LIFECYCLE.md",
+    "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+    "PROTOCOLS-RPC-AND-MESSAGING.md",
+    "CLOUD-AND-DEPLOYMENT.md",
+    "SUPPLY-CHAIN-AND-RELEASE.md"
+  ],
+  "prior_runs": [],
+  "prior_run_note": "No prior ledger exists for this repo.",
+  "shared_file_owners": {
+    "run-metadata.json": "parent",
+    "architecture.md": "parent",
+    "coverage-ledger.json": "parent",
+    "findings.json": "parent",
+    "REPORT.md": "parent",
+    "FINDINGS-DETAIL.md": "parent",
+    "NEEDS-VALIDATION.md": "parent"
+  },
+  "related_runs": [
+    "photo-guard-fe/run-1",
+    "photo-guard-be/run-1"
+  ],
+  "run_status": "complete"
+}

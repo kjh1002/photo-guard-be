@@ -1,0 +1,28 @@
++ cp -r sbom /tmp/sbom.orig
++ echo console.log("V_FE_2_DUMMY_MARKER")
++ npm run sbom
+sbom_exit=0
++ echo sbom_exit=0
++ tail -3 /tmp/sbom.log
+> photo-guard-fe@0.0.0 sbom
+> cyclonedx-npm --output-reproducible --omit dev --output-file sbom/frontend.cdx.json && node scripts/sbom-normalize.mjs
+
++ diff -r /tmp/sbom.orig sbom
+SBOM_GATE_PASS
++ echo SBOM_GATE_PASS
++ npm run build
++ tail -8
+✓ 31 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.55 kB │ gzip:   0.36 kB
+dist/assets/index-CRa4nbPU.css    8.41 kB │ gzip:   2.42 kB
+dist/assets/index-BxgGScgZ.js   411.38 kB │ gzip: 126.28 kB
+
+✓ built in 215ms
+build_exit=0
++ echo build_exit=0
++ grep -rl V_FE_2_DUMMY_MARKER dist
+dist/assets/index-BxgGScgZ.js
+MARKER_IN_DIST
++ echo MARKER_IN_DIST

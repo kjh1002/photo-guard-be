@@ -1,0 +1,67 @@
+CHECK 1 (v-be-4). Sandbox: _sandbox/run-be-pod.sh v-be-4 (network none, loopback only, ro target/rootfs, cap-drop ALL, 1GiB/1CPU/128 pids/600s).
+Command: python -m pytest -q -s -p no:cacheprovider -W ignore::DeprecationWarning /scratch/test_v4.py
+Harness (/scratch/test_v4.py):
+from tests.conftest import *  # noqa
+import socket, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from app.core import webhook
+
+
+class H(BaseHTTPRequestHandler):
+    hits = []
+    def log_message(self, *a): pass
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+        H.hits.append((self.path, self.headers.get("Host"), n, bool(self.headers.get("PhotoGuard-Signature"))))
+        self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers()
+
+
+def _free():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def test_v4():
+    for env in ("test", "live"):
+        try:
+            webhook.check_url("http://localhost:8080/x", env, resolve_host=True); print(env, "check_url localhost:8080 -> accepted")
+        except Exception as e:
+            print(env, "check_url localhost:8080 ->", type(e).__name__)
+    srv = ThreadingHTTPServer(("::1", 0), H) if False else ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    print("resolve('localhost', test) ->", webhook.resolve("localhost", port, "test"))
+    out = {}
+    for label, url in [("open", f"http://127.0.0.1:{port}/internal"), ("closed", f"http://127.0.0.1:{_free()}/internal")]:
+        p = new_partner(env="test", callback=url)
+        c = open_session(p["key"])
+        r = complete(c["session_token"], [])
+        st = bearer(p["key"]).get(f"/api/v1/sessions/{c['session_id']}").json()
+        out[label] = (st.get("state"), st.get("error_code"), st.get("delivery_attempts"))
+        print(label, "complete", r.status_code, "status", out[label])
+    print("listener hits (path, Host, bytes, signed):", H.hits)
+    srv.shutdown()
+    assert H.hits and out["open"] != out["closed"]
+
+Output (INFO lines removed; dummy sandbox credentials redacted):
+test check_url localhost:8080 -> accepted
+live check_url localhost:8080 -> CallbackUrlError
+resolve('localhost', test) -> ::1
+partner_id=cp_f1c40c92
+api_key=pk_test_cp_f1c40c92_<redacted>
+webhook_secret=whsec_<redacted>
+2026-10-27 03:39:40,445 WARNING callback not acknowledged session=s_aadba3cce67aeb7e status=403
+open complete 200 status ('failed', 'CALLBACK_REJECTED', 1)
+partner_id=cp_e04c04a1
+api_key=pk_test_cp_e04c04a1_<redacted>
+webhook_secret=whsec_<redacted>
+2026-10-27 03:39:41,044 WARNING callback unreachable session=s_24817828b57ebd93 attempts=2
+closed complete 200 status ('delivery_unknown', 'CALLBACK_UNREACHABLE', 2)
+listener hits (path, Host, bytes, signed): [('/internal', '127.0.0.1:46523', 2794, True)]
+.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 2.70s

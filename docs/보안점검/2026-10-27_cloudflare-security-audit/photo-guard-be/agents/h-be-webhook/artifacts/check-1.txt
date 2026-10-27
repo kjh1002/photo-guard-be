@@ -1,0 +1,77 @@
+CHECK 1 (h-be-webhook). Sandbox: _sandbox/run-be-pod.sh (network none, loopback only, ro rootfs, cap-drop ALL, 1GiB/1CPU/128 pids/600s). Env: HOME=/scratch PYTHONPATH=/target PG_TEST_DB=photoguard_t1 REDIS_TEST_DB=2.
+Command: python -m pytest -q -s -p no:cacheprovider -W ignore::DeprecationWarning /scratch/test_check1.py
+Input harness (/scratch/test_check1.py):
+from tests.conftest import *  # noqa
+import socket, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from app.core import webhook
+
+
+def test_parse_resolve_policy():
+    for url in ["http://169.254.169.254/opc/v1/instance/", "http://localhost:6379/", "http://10.42.20.11:5432/x"]:
+        print("test parse_url", url, "->", webhook.parse_url(url, "test"))
+    print("test resolve localhost ->", webhook.resolve("localhost", 80, "test"))
+    try:
+        webhook.resolve("localhost", 443, "live"); print("live resolve localhost -> ALLOWED")
+    except webhook.CallbackBlocked as e:
+        print("live resolve localhost -> CallbackBlocked", e)
+
+
+class Internal(BaseHTTPRequestHandler):
+    hits = []
+    def log_message(self, *a): pass
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+        Internal.hits.append((self.path, self.headers.get("Host"), n))
+        self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers()
+
+
+def _free_port():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def test_test_partner_internal_post_and_oracle():
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Internal)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    results = {}
+    for label, url in [("internal-open", f"http://127.0.0.1:{port}/internal/admin"),
+                       ("internal-closed", f"http://127.0.0.1:{_free_port()}/internal/admin")]:
+        p = new_partner(env="test", callback=url)
+        created = open_session(p["key"])
+        r = complete(created["session_token"], [])
+        st = bearer(p["key"]).get(f"/api/v1/sessions/{created['session_id']}").json()
+        results[label] = (r.status_code, st.get("state"), st.get("error_code"), st.get("delivery_attempts"))
+        print(label, "complete http", r.status_code, "partner-visible status", results[label])
+    print("internal service hits (path, Host, body bytes):", Internal.hits)
+    srv.shutdown()
+    assert Internal.hits and Internal.hits[0][0] == "/internal/admin"
+    assert results["internal-open"][1:3] != results["internal-closed"][1:3]
+
+Output (INFO request-log lines removed; dummy CLI-issued sandbox credentials redacted):
+test parse_url http://169.254.169.254/opc/v1/instance/ -> ('http', '169.254.169.254', 80, '/opc/v1/instance/')
+test parse_url http://localhost:6379/ -> ('http', 'localhost', 6379, '/')
+test parse_url http://10.42.20.11:5432/x -> ('http', '10.42.20.11', 5432, '/x')
+test resolve localhost -> ::1
+live resolve localhost -> CallbackBlocked non-public address
+.partner_id=cp_0acad4ef
+api_key=<redacted-dummy>
+webhook_secret=<redacted-dummy>
+2026-10-26 09:00:30,666 WARNING callback not acknowledged session=s_64978014740b197f status=404
+2026-10-26 09:00:30,669 INFO session finished session=s_64978014740b197f result=failed attempts=1
+internal-open complete http 200 partner-visible status (200, 'failed', 'CALLBACK_REJECTED', 1)
+partner_id=cp_f889c79f
+api_key=<redacted-dummy>
+webhook_secret=<redacted-dummy>
+2026-10-26 09:00:31,326 WARNING callback unreachable session=s_1bfc7778d09391e3 attempts=2
+2026-10-26 09:00:31,328 INFO session finished session=s_1bfc7778d09391e3 result=delivery_unknown attempts=2
+internal-closed complete http 200 partner-visible status (200, 'delivery_unknown', 'CALLBACK_UNREACHABLE', 2)
+internal service hits (path, Host, body bytes): [('/internal/admin', '127.0.0.1:42915', 2794)]
+.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2 passed, 1 warning in 2.85s

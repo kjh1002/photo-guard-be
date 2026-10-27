@@ -1,0 +1,20 @@
+partner_id=cp_203779fb
+api_key=pk_test_cp_203779fb_<redacted-dummy>
+webhook_secret=whsec_<redacted-dummy>
+2026-10-27 03:39:48,145 INFO allowed cidrs updated
+2026-10-27 03:39:48,164 INFO request id=a11750e17b5d4df5 method=GET path=/api/v1/sessions/{session_id} status=404 ms=16
+2026-10-27 03:39:48,167 WARNING security_event kind=partner_ip_rejected route=/api/v1/sessions/{session_id} partner=cp_203779fb
+2026-10-27 03:39:48,168 INFO request id=06c176a1cce14594 method=GET path=/api/v1/sessions/{session_id} status=401 ms=1
+2026-10-27 03:39:48,171 WARNING security_event kind=partner_ip_rejected route=/api/v1/sessions/{session_id} partner=cp_203779fb
+2026-10-27 03:39:48,171 INFO request id=4da7553d01df4c03 method=GET path=/api/v1/sessions/{session_id} status=401 ms=1
+RESULT nginx_forwarded_allowlisted_ip: 404
+RESULT direct_peer_with_xff: 401
+RESULT nginx_forwarded_non_allowlisted_ip: 401
+.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 1.52s

@@ -1,0 +1,94 @@
+# v-be-3 check-1: independent reproduction of cross-tenant upload slot exhaustion (receive deadline patched 30s->3s)
+Command: bash _sandbox/run-be-pod.sh v-be-3 <scratch> python -m pytest -q -s -p no:cacheprovider -W ignore::DeprecationWarning /scratch/test_v3.py
+---- harness ----
+"""v-be-3: independent check of cross-tenant upload slot exhaustion, bounded by the receive deadline."""
+from tests.conftest import *  # noqa
+import asyncio, json as _json, time as _t
+import httpx
+from app.core import upload
+
+B = "vbe3"
+FIELDS = {"mode": "group", "exposed_child_ids": _json.dumps([]), "full_review_confirmed": "true", "no_exposed_confirmed": "true"}
+
+def _head():
+    out = b""
+    for k, v in FIELDS.items():
+        out += f'--{B}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+    return out + f'--{B}\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode()
+
+def _full():
+    return _head() + jpeg() + f"\r\n--{B}--\r\n".encode()
+
+async def _stall(stop):
+    yield _head() + jpeg()[:500]
+    await stop.wait()   # never set during the deadline window: client sends nothing more
+
+def _h(tok):
+    return {"Origin": ORIGIN, "X-Session-Token": tok, "Content-Type": f"multipart/form-data; boundary={B}"}
+
+async def _run(hogs_tok, victim1, victim2):
+    stop = asyncio.Event()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url=ORIGIN, timeout=60) as c:
+        t0 = _t.monotonic()
+        hogs = [asyncio.create_task(c.post("/api/v1/session/complete", headers=_h(t), content=_stall(stop))) for t in hogs_tok]
+        for _ in range(100):
+            if upload._upload_slots._value == 0:
+                break
+            await asyncio.sleep(0.02)
+        print("free slots with tenant A stalling 4 uploads:", upload._upload_slots._value)
+        r = await c.post("/api/v1/session/complete", headers=_h(victim1), content=_full())
+        print("tenant B complete during stall ->", r.status_code, r.json())
+        res = await asyncio.gather(*hogs, return_exceptions=True)
+        print("tenant A stalled uploads ended after %.1fs (deadline patched to %.1fs) ->" % (_t.monotonic() - t0, upload.UPLOAD_DEADLINE_SECONDS),
+              [(getattr(x, "status_code", type(x).__name__), x.json().get("code") if hasattr(x, "json") else None) for x in res])
+        print("free slots after deadline:", upload._upload_slots._value)
+        r2 = await c.post("/api/v1/session/complete", headers=_h(victim1), content=_full())
+        print("tenant B retry of same session after deadline ->", r2.status_code, r2.json().get("result", r2.json()))
+        stop.set()
+        return r, r2
+
+def test_v3(callback_server):
+    upload.UPLOAD_DEADLINE_SECONDS = 3.0  # shorten the 30s receive deadline for bounded test time
+    url = callback_server.url
+    a = new_partner(name="tenantA", callback=url)
+    b = new_partner(name="tenantB", callback=url)
+    hogs = [open_session(a["key"])["session_token"] for _ in range(upload.MAX_UPLOADS)]
+    v1 = open_session(b["key"])["session_token"]
+    print("MAX_UPLOADS =", upload.MAX_UPLOADS)
+    r, r2 = asyncio.run(_run(hogs, v1, None))
+    assert r.status_code == 503 and r.json()["code"] == "BUSY"
+    assert r2.status_code == 200
+---- output ----
+partner_id=cp_42cdfd5e
+partner_id=cp_858e49e4
+2026-10-27 03:40:02,465 INFO request id=7d3a37b049074ef9 method=POST path=/api/v1/sessions status=201 ms=22
+2026-10-27 03:40:02,477 INFO request id=803e6aaef816412f method=GET path=/api/v1/session status=200 ms=8
+2026-10-27 03:40:02,484 INFO request id=55876391e0384663 method=POST path=/api/v1/sessions status=201 ms=4
+2026-10-27 03:40:02,491 INFO request id=862e82f644384f14 method=GET path=/api/v1/session status=200 ms=5
+2026-10-27 03:40:02,497 INFO request id=11e8be8b58394a50 method=POST path=/api/v1/sessions status=201 ms=4
+2026-10-27 03:40:02,504 INFO request id=bd790d0ba49c41ba method=GET path=/api/v1/session status=200 ms=4
+2026-10-27 03:40:02,510 INFO request id=d35c693ed35741aa method=POST path=/api/v1/sessions status=201 ms=4
+2026-10-27 03:40:02,516 INFO request id=28b83948c53f48da method=GET path=/api/v1/session status=200 ms=4
+2026-10-27 03:40:02,522 INFO request id=a00658fe8aca43de method=POST path=/api/v1/sessions status=201 ms=3
+2026-10-27 03:40:02,528 INFO request id=52423cafc2bb4dc3 method=GET path=/api/v1/session status=200 ms=5
+MAX_UPLOADS = 4
+free slots with tenant A stalling 4 uploads: 0
+2026-10-27 03:40:02,601 INFO request id=abd413462c514eb8 method=POST path=/api/v1/session/complete status=503 ms=7
+tenant B complete during stall -> 503 {'code': 'BUSY', 'message': '잠시 후 다시 시도해 주세요.'}
+2026-10-27 03:40:05,581 INFO request id=d5a0ab9286d84c4f method=POST path=/api/v1/session/complete status=408 ms=3046
+2026-10-27 03:40:05,582 INFO request id=18f4f76064be4fb7 method=POST path=/api/v1/session/complete status=408 ms=3047
+2026-10-27 03:40:05,583 INFO request id=477b5834d2bc4b36 method=POST path=/api/v1/session/complete status=408 ms=3047
+2026-10-27 03:40:05,584 INFO request id=a5d2328db0574133 method=POST path=/api/v1/session/complete status=408 ms=3052
+tenant A stalled uploads ended after 3.1s (deadline patched to 3.0s) -> [(408, 'UPLOAD_TIMEOUT'), (408, 'UPLOAD_TIMEOUT'), (408, 'UPLOAD_TIMEOUT'), (408, 'UPLOAD_TIMEOUT')]
+free slots after deadline: 4
+2026-10-27 03:40:06,213 INFO session finished session=s_9c081994cbcc4c3f result=delivered attempts=1
+2026-10-27 03:40:06,214 INFO request id=8e1f43f742634916 method=POST path=/api/v1/session/complete status=200 ms=628
+tenant B retry of same session after deadline -> 200 delivered
+.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 5.34s

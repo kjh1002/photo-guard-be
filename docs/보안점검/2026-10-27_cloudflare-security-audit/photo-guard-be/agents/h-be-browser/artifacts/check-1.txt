@@ -1,0 +1,96 @@
+check-1: browser session routes access control and exposure-rule edge cases (h-be-browser)
+Command: bash _sandbox/run-be-pod.sh h-be-browser <scratch> python -m pytest -q -s -p no:cacheprovider -W ignore::DeprecationWarning /scratch/test_check1.py
+Limits: --network none (loopback only), read-only rootfs, cap-drop ALL, no-new-privileges, 1GiB mem, 1 CPU, 128 pids, 64MiB fsize, 600s wall. Env: HOME=/scratch PYTHONPATH=/target PG_TEST_DB=photoguard_t1 REDIS_TEST_DB=2. Dummy random sandbox secrets.
+Exit code: 0
+--- harness /scratch/test_check1.py ---
+from tests.conftest import *  # noqa
+import json as _json
+
+
+def _form(mode, exposed_raw, no_exposed="false"):
+    return {"mode": mode, "exposed_child_ids": exposed_raw, "full_review_confirmed": "true", "no_exposed_confirmed": no_exposed}
+
+
+def test_rules_edge_cases(partner):
+    s = open_session(partner["key"])
+    t = s["session_token"]
+    cases = {
+        "group_unknown": _form("group", '["k-3"]'),
+        "group_denied_mixed": _form("group", '["k-1","k-2"]'),
+        "int_coercion": _form("group", '[1]'),
+        "whitespace_id": _form("group", '["k-1 "]'),
+        "dup_id": _form("group", '["k-1","k-1"]'),
+        "individual_two": _form("individual", '["k-1","k-3"]'),
+        "nested_obj": _form("group", '{"0":"k-1"}'),
+    }
+    for name, form in cases.items():
+        r = browser(t).post("/api/v1/session/complete", data=form, files={"file": ("x.jpg", jpeg(), "image/jpeg")})
+        print("CASE", name, r.status_code, r.json().get("code"))
+        assert r.status_code == 422
+        assert session_row(s["session_id"])["state"] == "opened"
+    # duplicate field: two exposed_child_ids
+    r = browser(t).post("/api/v1/session/complete",
+                        data=[("mode", "group"), ("exposed_child_ids", '["k-2"]'), ("exposed_child_ids", '["k-1"]'),
+                              ("full_review_confirmed", "true"), ("no_exposed_confirmed", "false")],
+                        files={"file": ("x.jpg", jpeg(), "image/jpeg")})
+    print("CASE dup_field", r.status_code, r.json().get("code"))
+    assert r.status_code == 422
+
+
+def test_cancel_after_complete_and_cross_session(partner):
+    a = open_session(partner["key"])
+    b = open_session(partner["key"])
+    r = complete(a["session_token"], ["k-1"])
+    print("CASE complete_a", r.status_code, r.json().get("result"))
+    for path in ("/api/v1/session/cancel", "/api/v1/session/complete"):
+        r2 = browser(a["session_token"]).post(path)
+        print("CASE replay", path, r2.status_code, r2.json().get("code"))
+        assert r2.status_code in (409, 410)
+    r3 = browser(a["session_token"]).get("/api/v1/session")
+    print("CASE get_after_terminal", r3.status_code, "children" in r3.json())
+    assert "children" not in r3.json()
+    assert session_row(b["session_id"])["state"] == "opened"
+
+
+def test_get_does_not_reopen_processing(partner):
+    a = open_session(partner["key"])
+    force(a["session_id"], state="processing")
+    r = browser(a["session_token"]).get("/api/v1/session")
+    print("CASE get_processing", r.status_code, "children" in r.json())
+    assert "children" not in r.json()
+    r = browser(a["session_token"]).post("/api/v1/session/cancel")
+    print("CASE cancel_processing", r.status_code)
+    assert r.status_code == 409
+--- output (dummy issued credential lines redacted) ---
+partner_id=cp_8e95fe3c
+api_key=[REDACTED-DUMMY]
+webhook_secret=[REDACTED-DUMMY]
+CASE group_unknown 422 CONSENT_REQUIRED
+CASE group_denied_mixed 422 CONSENT_REQUIRED
+CASE int_coercion 422 INVALID_INPUT
+CASE whitespace_id 422 INVALID_EXPOSURE
+CASE dup_id 422 INVALID_EXPOSURE
+CASE individual_two 422 INVALID_EXPOSURE
+CASE nested_obj 422 INVALID_INPUT
+CASE dup_field 422 INVALID_INPUT
+.partner_id=cp_2019c7e8
+api_key=[REDACTED-DUMMY]
+webhook_secret=[REDACTED-DUMMY]
+2026-10-26 08:59:48,294 INFO session finished session=s_c81f01303f79c623 result=delivered attempts=1
+CASE complete_a 200 delivered
+CASE replay /api/v1/session/cancel 409 CONFLICT
+CASE replay /api/v1/session/complete 410 SESSION_CLOSED
+CASE get_after_terminal 410 False
+.partner_id=cp_560437c5
+api_key=[REDACTED-DUMMY]
+webhook_secret=[REDACTED-DUMMY]
+CASE get_processing 409 False
+CASE cancel_processing 409
+.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+3 passed, 1 warning in 3.79s

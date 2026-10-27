@@ -1,0 +1,670 @@
+[
+  {
+    "verdict": "confirmed",
+    "fingerprint": "app/core/upload.py:UploadSlot:process-global-upload-slots-no-tenant-share",
+    "title": "One partner can use up the process-wide upload slots with stalled uploads and block other tenants' session completions",
+    "description": "POST /api/v1/session/complete takes one of only 4 process-global upload slots (UploadSlot) before it reads the multipart body. It keeps the slot while the body arrives, for up to the 30-second receive deadline, and then through normalization and webhook delivery. POST /api/v1/trace uses the same pool. The only per-principal bound is one slot per session (a Redis lock). A partner creates its own sessions and gets their tokens back, so one tenant (a test-environment key is enough) can keep 4 completes stalled on a node. While they are stalled, every other tenant's complete on that node gets 503 BUSY. The shipped nginx configs stream request bodies to the app (proxy_request_buffering off) and allow 4 concurrent complete connections per client IP, which equals the pool size. The API runs as one uvicorn process per node. Per-session (10 per lifetime) and per-partner (300 per 10 minutes) complete limits allow about 8 stalled requests a minute, which is enough to refill the pool every 30 seconds for as long as the attacker likes.",
+    "root_cause": "Upload concurrency is limited only by a single process-global threading.BoundedSemaphore(MAX_UPLOADS=4) (app/core/upload.py:27-28, taken at 73), with no per-tenant share or fairness. Complete takes it before the untrusted body is received (app/services/api.py:288 before receive_upload at 292) and keeps it for the whole receive deadline (app/core/upload.py:29,37) plus normalization and delivery. The per-session Redis lock limits each session, not each tenant, and a tenant can create and open many sessions (60 per minute, 200 active).",
+    "intended_behavior": "No single tenant should be able to hold more than a bounded share of the shared upload and normalize capacity. The process-wide slot should be taken only after the request body has been fully received, or bodies should be buffered and size-checked upstream. A per-partner concurrency cap below the global pool size should apply to both complete and trace.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/services/api.py",
+        "line": 270,
+        "scope": "complete",
+        "description": "POST /api/v1/session/complete is authenticated only by an X-Session-Token. The partner that created the session gets that token back and can open the session itself."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/services/api.py",
+        "line": 272,
+        "scope": "complete",
+        "description": "_complete_limits applies rate limits only: 10 attempts per session lifetime and 300 per partner per 10 minutes. There is no per-partner concurrency limit."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/services/api.py",
+        "line": 288,
+        "scope": "complete",
+        "description": "async with UploadSlot(s.id) is entered before the request body is read."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/core/upload.py",
+        "line": 73,
+        "scope": "UploadSlot.__aenter__",
+        "description": "Takes the process-global _upload_slots semaphore (4 slots, non-blocking) and raises Busy (503) if none is free. The per-session Redis lock is the only per-principal bound."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/services/api.py",
+        "line": 292,
+        "scope": "complete",
+        "description": "receive_upload reads the untrusted multipart body while the slot is held."
+      },
+      {
+        "kind": "sink",
+        "file": "app/core/upload.py",
+        "line": 37,
+        "scope": "receive_upload",
+        "description": "The slot stays held for up to UPLOAD_DEADLINE_SECONDS=30 while the client trickles or stalls the body. Meanwhile other tenants' completes fail at upload.py:74 with 503 BUSY."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/core/upload.py",
+        "line": 27,
+        "description": "MAX_UPLOADS = 4, and _upload_slots = threading.BoundedSemaphore(MAX_UPLOADS) on line 28 is process-global. Every tenant and the trace route share it."
+      },
+      {
+        "file": "app/core/upload.py",
+        "line": 29,
+        "description": "UPLOAD_DEADLINE_SECONDS = 30.0 is the only bound on how long a slow body can keep a slot."
+      },
+      {
+        "file": "app/services/api.py",
+        "line": 356,
+        "description": "Trace takes a slot from the same global pool through UploadSlot(f'trace-{partner.id}') before receive_upload."
+      },
+      {
+        "file": "deploy/nginx.conf",
+        "line": 19,
+        "description": "proxy_request_buffering off: nginx forwards the slow body to the app as it arrives instead of buffering it. infra/oci/templates/nginx.conf:23 does the same. deploy/Caddyfile reverse_proxy has no buffering either."
+      },
+      {
+        "file": "deploy/nginx.conf",
+        "line": 64,
+        "description": "limit_conn upload 4 per client IP on the complete path equals the pool size, so one IP can fill the pool. client_body_timeout 30s (line 16) limits only the gap between reads."
+      },
+      {
+        "file": "infra/oci/templates/api.compose.yaml",
+        "line": 13,
+        "description": "uvicorn starts without --workers, so each node runs one process with 4 upload slots in total."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "The attacker holds any active partner (tenant) API key, live or test environment. It creates and opens its own sessions and uses their session tokens."
+      },
+      {
+        "kind": "network_routing",
+        "description": "The attacker can keep 4 concurrent complete connections open to one API node through the edge. One client IP is enough under the shipped nginx limit_conn 4. Any request buffering added by Cloudflare or the OCI load balancer in front of the OCI deployment is not visible in source."
+      },
+      {
+        "kind": "data_state",
+        "description": "Other tenants' teachers complete sessions on the same node during the attack. Their completes get 503 BUSY, and the session returns to opened so they can retry."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "A malicious or compromised partner tenant A, using its own API key, wants to block tenant B's session completions on the shared gateway.",
+      "payloads": [
+        "4x POST /api/v1/session/complete with X-Session-Token values of 4 opened tenant-A sessions, Content-Type multipart/form-data, sending the form fields plus the first 500 bytes of a JPEG part and then nothing more",
+        "1x POST /api/v1/session/complete for an opened tenant-B session with a complete, valid 640x480 JPEG multipart body"
+      ],
+      "instructions": [
+        "In the approved no-network sandbox (run-be-pod.sh with local Postgres and Redis and dummy secrets), register two test-environment partners with cli.create_partner, both pointing at the local callback_server fixture. Open 4 sessions for A and 1 for B.",
+        "Set app.core.upload.UPLOAD_DEADLINE_SECONDS to 3.0 so the test runs in bounded time. Using httpx ASGITransport against the in-process app, start A's 4 completes with a body generator that yields the first chunk and then waits forever.",
+        "When _upload_slots._value reaches 0, send B's complete and record the response. Then wait for A's requests to end on their own and send B's complete for the same session again."
+      ],
+      "observed_result": "With tenant A stalling 4 uploads, 0 slots were free. Tenant B's complete got 503 {'code': 'BUSY'}. A's stalled requests ended on their own after 3.1s with 408 UPLOAD_TIMEOUT (the deadline was patched to 3s), and the free slots went back to 4. Tenant B's retry of the same session then returned 200 delivered (agents/v-be-3/artifacts/check-1.txt)."
+    },
+    "remediation": {
+      "strategy": "Add a per-partner concurrency cap smaller than the global pool, covering both complete (keyed by session.partner_id) and trace, for example a Redis counter or semaphore with a TTL. Take the process-global slot only after the body has been fully received under a short deadline. Alternatively, enable bounded in-memory request buffering at the edge so the app never holds a slot while bytes trickle in. Add a regression test: one partner holding N stalled uploads must not make another partner's complete return 503.",
+      "code_changes": [
+        {
+          "file_name": "app/services/api.py",
+          "fixed_code": "    try:\n        async with PartnerUploadSlot(s.partner_id, limit=PER_PARTNER_UPLOADS):  # Redis-backed, PER_PARTNER_UPLOADS < MAX_UPLOADS\n            data, mime, fields = await receive_upload(request)  # receive before taking the global slot\n            async with UploadSlot(s.id):\n                snapshot = await run_in_threadpool(sessions.get_snapshot, s.id)\n                ..."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "The attacker needs an authenticated partner key (any tenant, test keys included). After that, about 8 slow requests a minute stay within every shipped app rate limit and nginx limit."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Other tenants' session completions on the affected node are refused with 503 for as long as the attack continues. The impact is availability only: service recovers within the 30s deadline once the attack stops, sessions can be retried, and no data is exposed."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "The source path was re-read end to end, and the effect was reproduced independently in a bounded local check, including the deadline bound and recovery. Shipped nginx and Caddy configs stream bodies. Request buffering by Cloudflare or the load balancer in front of the OCI deployment cannot be seen in source and could only make the stall harder, not change the in-app root cause."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "app/core/webhook.py:test-env-callback-no-destination-control",
+    "title": "Test-env partner callbacks have no destination control, allowing gateway-originated POSTs to internal addresses with a reachability oracle",
+    "description": "For partners with env=test, callback registration (cli create-partner/set-partner-urls) and send-time delivery accept http and any port and never check the resolved address: check_url resolves only for live, and resolve() applies _is_public only for live. A test partner whose operator-registered callback hostname is under its DNS control can repoint it after registration to loopback, VCN-internal or link-local addresses; at each completion the gateway resolves it, takes the first getaddrinfo result, and POSTs the signed multipart body (about 2.8 KB) to that address at the registered port/path. The partner then reads the outcome class from GET /api/v1/sessions/{id}: failed/CALLBACK_REJECTED (HTTP 4xx), delivery_unknown/CALLBACK_ERROR (other non-ACK HTTP responses such as 3xx/5xx or oversized), delivery_unknown/CALLBACK_UNREACHABLE (closed/filtered port or DNS failure, delivery_attempts=2 on connect failure). The test partner cannot change the stored URL itself (operator CLI only), cannot choose headers, method, or body, and never receives response bodies, so the primitive is a blind fixed-shape POST plus a status-class oracle. Design review R9 agreed that production test partners be gated behind a default-OFF flag with destinations narrowed to an internal receiver and re-checked at send time; no such setting or check exists in source. Live partners are correctly restricted (https:443, all addresses public, pinned IP). Whether test partners exist on a production deployment and which internal HTTP services are reachable are deployment facts not visible in source.",
+    "claimed_root_cause": "app/core/webhook.py applies destination restrictions only when env == 'live' (parse_url line 81 scheme/port, resolve line 96 public-address check, check_url line 126 registration-time resolution), and Settings (app/core/config.py) has no flag or allowlist that disables or narrows env=test callbacks in a production deployment; app/cli.py create_partner/set_partner_urls and app/core/auth.py require_partner accept test partners unconditionally.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/services/api.py",
+        "line": 270,
+        "scope": "POST /api/v1/session/complete",
+        "description": "Holder of the test partner's own session token (returned by POST /api/v1/sessions authenticated with a pk_test_ key) completes the session, which triggers delivery to the partner's registered callback_url."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/services/api.py",
+        "line": 302,
+        "scope": "complete_session",
+        "description": "After normalization, runs _deliver_and_record in the threadpool."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/services/api.py",
+        "line": 327,
+        "scope": "_deliver_and_record",
+        "description": "Calls webhook.deliver(partner.id, ...), which re-reads the partner row and uses its stored callback_url and env."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/core/webhook.py",
+        "line": 254,
+        "scope": "deliver",
+        "description": "parse_url(partner.callback_url, 'test') accepts http and any port; only env == 'live' is restricted at line 81."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/core/webhook.py",
+        "line": 96,
+        "scope": "resolve",
+        "description": "Public-address check runs only for env == 'live'; for test the first getaddrinfo result (controlled by whoever controls the hostname's DNS) becomes the pinned IP."
+      },
+      {
+        "kind": "sink",
+        "file": "app/core/webhook.py",
+        "line": 189,
+        "scope": "_PinnedConnection.connect",
+        "description": "TCP connect to the unchecked IP and POST of the signed multipart body; the result is mapped to partner-visible state/error_code at lines 293-300 and exposed by _status_view (app/services/api.py:149) via GET /api/v1/sessions/{id}."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/core/webhook.py",
+        "line": 81,
+        "description": "Scheme/port restriction applies only to env == 'live'; test allows http and arbitrary ports."
+      },
+      {
+        "file": "app/core/webhook.py",
+        "line": 96,
+        "description": "if env == 'live' and not all(_is_public(a) ...): no address check for test."
+      },
+      {
+        "file": "app/core/webhook.py",
+        "line": 126,
+        "description": "check_url resolves the host only for live at registration; test hostnames are never resolved or checked."
+      },
+      {
+        "file": "app/core/config.py",
+        "line": 11,
+        "description": "Settings contains no flag or destination allowlist for test partners."
+      },
+      {
+        "file": "app/services/api.py",
+        "line": 149,
+        "description": "Partner status response exposes delivery_attempts and error_code, giving the reachability/status-class oracle."
+      },
+      {
+        "file": "docs/개발/리뷰로그.md",
+        "line": 187,
+        "description": "Agreed control: production test partners restricted by a default-OFF flag (blocking existing test partners), with destinations narrowed to an internal receiver and re-checked at send time. Not implemented in source."
+      },
+      {
+        "file": "infra/oci/network.tf",
+        "line": 150,
+        "description": "App NSG egress to 169.254.0.0/16 on all protocols (and 80/443 to 0.0.0.0/0 at line 137); infra/oci/compute.tf:42 disables legacy IMDS endpoints, so the IMDSv2 header requirement limits metadata impact."
+      },
+      {
+        "file": "agents/v-be-4/artifacts/check-1.txt",
+        "line": 1,
+        "description": "Independent sandbox reproduction: check_url accepts http://localhost:8080 for test and rejects it for live; resolve('localhost', test) returns ::1; a test partner with a loopback callback caused a signed 2794-byte POST to /internal on a local listener; partner-visible status was failed/CALLBACK_REJECTED/1 for the open listener versus delivery_unknown/CALLBACK_UNREACHABLE/2 for a closed port."
+      }
+    ],
+    "blockers": [
+      "Whether env=test partners are provisioned on the production deployment (OCI or compose), and to whom test keys and callback hostnames are issued, is not source-visible; without an active production test partner there is no lower-trust attacker.",
+      "Which internal HTTP services are reachable from the api container at an arbitrary port (container loopback, host-local services, other compose projects on the joinable be_edge network, VCN hosts) is a deployment fact; IMDSv2-only metadata and data-tier NSG ingress limited to 5432/6379 bound the known OCI impact.",
+      "DNS does not resolve in the sandbox, so the post-registration DNS repoint was represented by IP-literal and /etc/hosts localhost callbacks rather than a rebinding resolver."
+    ],
+    "validation_plan": {
+      "local": "Observed in sandbox (agents/v-be-4/artifacts/check-1.txt, consistent with agents/h-be-webhook/artifacts/check-1.txt): a test partner with a loopback callback causes a signed POST to an internal listener, and partner status distinguishes open (failed/CALLBACK_REJECTED, attempts 1) from closed (delivery_unknown/CALLBACK_UNREACHABLE, attempts 2). Regression to add with the fix: with the production test-partner flag OFF, deliver() for an env=test partner returns failed/CALLBACK_BLOCKED with zero connections; with it ON, only the allowlisted receiver host/IP/port passes both check_url and the send-time resolve() check, and a hostname resolving to 127.0.0.1, 10.0.0.0/8 or 169.254.169.254 is blocked.",
+      "deployment": "Owner-observed, no probing: run SELECT env, status, count(*) FROM partners GROUP BY env, status on the production DB and list the callback_url hosts of any test partners; list listening TCP sockets in the api container network namespace, on each api host, and on be_edge network peers (compose mode); confirm are_legacy_imds_endpoints_disabled=true on the deployed api instances. If active test partners exist in production, implement the agreed default-OFF gate or suspend them."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "ci-self-hosted-oci-deploy-runner-unscoped-to-deploy-gate",
+    "title": "Self-hosted production deploy runner (db2) is protected only by an in-workflow `if:` that pull_request and branch-push workflow revisions can rewrite",
+    "description": "The deploy job runs on a persistent self-hosted runner on db2, the standby Postgres/Redis node. That runner holds a non-interactive SSH identity for ubuntu@ on every node, which reaches db1, backend1 and backend2 over the NSG rule allowing port 22 from db2. It also holds the standby instance principal, which may `use load-balancers` across the compartment. Source shows only one gate binding that authority to the release operation: the job-level expression `if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'` in .github/workflows/ci.yml. The same file triggers on unfiltered pull_request. For pull_request events, and for pushes by anyone with write access (who can edit the `on.push` branch filter in their own branch), GitHub evaluates the workflow file from the PR merge ref or the pushed commit. A modified revision can therefore declare a job with `runs-on: [self-hosted, linux, ARM64, oci-deploy]` and no `if:`. The repository declares no `environment:` with required reviewers; the in-file comment says environment protection is unavailable on the Free plan. Source shows no runner-group or selected-workflow restriction and no ephemeral-runner setup. If the runner accepts such a job, contributor-supplied commands run as the runner user on db2. From there they can use the deploy SSH identity to run `sudo` commands on every node, push any arm64 image through release.sh, which on the primary runs it with the production .env, and drain LB backends. This bypasses the main-branch, manual-dispatch gate. Whether a lower-trust actor can actually dispatch to the runner depends on hosted settings that are not in source.",
+    "claimed_root_cause": "Deploy authority is a persistent self-hosted runner that holds production SSH access with sudo on all nodes plus an instance principal with LB update rights. That authority is bound only to a runner label and to a branch/event `if:` written inside the same workflow file that lower-trust pull_request and branch-push events supply. It is not bound to a protected environment with required reviewers, a runner group restricted to the main-branch ci.yml workflow, or an ephemeral runner scoped to the workflow_dispatch job.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": ".github/workflows/ci.yml",
+        "line": 6,
+        "scope": "on.pull_request (and on.push at line 4)",
+        "description": "ci.yml runs for unfiltered pull_request events. For pull_request and push, GitHub uses the workflow definition from the PR merge ref or the pushed commit, so the author of that revision controls jobs, runs-on and if:."
+      },
+      {
+        "kind": "propagation",
+        "file": ".github/workflows/ci.yml",
+        "line": 42,
+        "scope": "jobs.deploy.if",
+        "description": "The only deploy gate is this expression inside the contributor-modifiable workflow file. A modified revision can drop it or add another job aimed at the same labels. No `environment:` is declared anywhere in .github/."
+      },
+      {
+        "kind": "propagation",
+        "file": ".github/workflows/ci.yml",
+        "line": 43,
+        "scope": "jobs.deploy.runs-on",
+        "description": "The runner is selected only by the labels [self-hosted, linux, ARM64, oci-deploy], which any job in any workflow revision can request unless hosted runner-group settings restrict it."
+      },
+      {
+        "kind": "propagation",
+        "file": "infra/oci/runner.tf",
+        "line": 4,
+        "scope": "runner_ssh NSG rules (lines 4-31) / runner_lb policy (lines 32-41)",
+        "description": "db2 (runner_ip) may open SSH to the app and data NSGs. The standby dynamic group may `use load-balancers` in the whole compartment."
+      },
+      {
+        "kind": "propagation",
+        "file": "infra/oci/scripts/deploy.sh",
+        "line": 18,
+        "scope": "connect() in DEPLOY_FROM_RUNNER mode",
+        "description": "The runner holds a non-interactive SSH identity for ubuntu@<node-ip> (BatchMode=yes) and uses it directly."
+      },
+      {
+        "kind": "sink",
+        "file": "infra/oci/scripts/deploy.sh",
+        "line": 32,
+        "scope": "push_fe -> connect <node> sudo sh -c '...'; also release.sh calls at lines 35 and 43",
+        "description": "The runner's node identity runs `sudo sh -c '<arbitrary script>'` and `sudo /opt/photoguard/release.sh` on nodes, so it relies on general passwordless sudo. Code running on the runner could therefore run root commands on db1, backend1 and backend2, or load any arm64 image through release.sh."
+      }
+    ],
+    "evidence": [
+      {
+        "file": ".github/workflows/ci.yml",
+        "line": 3,
+        "description": "Triggers are push (main), unfiltered pull_request and workflow_dispatch, all in the same file that defines the privileged self-hosted job."
+      },
+      {
+        "file": ".github/workflows/ci.yml",
+        "line": 42,
+        "description": "The deploy gate is an in-file `if:`. The comment states that the 'Run workflow' button is the approval gate because environment protection rules are unavailable on the Free plan."
+      },
+      {
+        "file": ".github/workflows/ci.yml",
+        "line": 43,
+        "description": "runs-on: [self-hosted, linux, ARM64, oci-deploy] selects the persistent db2 runner by labels only."
+      },
+      {
+        "file": "infra/oci/runner.tf",
+        "line": 1,
+        "description": "States that the self-hosted runner is placed on db2 (standby) and runs release.sh on each node."
+      },
+      {
+        "file": "infra/oci/runner.tf",
+        "line": 40,
+        "description": "The standby dynamic group is allowed to `use load-balancers` in the whole compartment, with no per-LB condition."
+      },
+      {
+        "file": "infra/oci/compute.tf",
+        "line": 44,
+        "description": "Every node is provisioned with the same ssh_authorized_keys for the image's default ubuntu user, so the runner's deploy key must be that one key, or another key added outside source. On stock Ubuntu cloud images that default user normally has NOPASSWD sudo."
+      },
+      {
+        "file": "infra/oci/scripts/deploy.sh",
+        "line": 32,
+        "description": "`connect \"$1\" sudo sh -c '...'` shows the runner's node identity has unrestricted sudo, not a sudoers entry limited to release.sh."
+      },
+      {
+        "file": "infra/oci/templates/release.sh",
+        "line": 16,
+        "description": "On the primary, release.sh runs the supplied image with --network host and --env-file .env (the production secrets) to perform the migration. Any arm64 image that the runner sends is executed with production secrets."
+      }
+    ],
+    "blockers": [
+      "Repository visibility is not in source. If the repository is public, fork pull_request workflows can target repository-level self-hosted runners, gated only by the fork-PR approval policy.",
+      "The repository/organization Actions setting for approving fork pull_request workflows is not observable from source.",
+      "Runner registration scope is not in source: repository-level runner or org runner group, 'Allow public repositories', a 'Selected workflows' restriction, and whether the runner is ephemeral. The runner installation is not in the repository.",
+      "The set of collaborators with write (push) access, and any branch or ruleset restrictions on non-main branches, are not observable. Any write collaborator could push a non-main branch or open a same-repo PR whose workflow targets the oci-deploy labels, bypassing the main-branch and manual-dispatch gate.",
+      "The exact sudo scope of the ubuntu account on the nodes depends on the OCI Ubuntu image and host configuration. deploy.sh's `sudo sh -c` requires general passwordless sudo, and the default cloud-image user normally has it, but source does not prove it."
+    ],
+    "validation_plan": {
+      "local": "No meaningful local reproduction: the outcome depends on GitHub's runner dispatch and on hosted repository/organization settings, which the offline sandbox cannot emulate, so nothing was executed. Source review settles that no in-repository control other than the rewritable job-level `if:` binds the oci-deploy labels to the main-branch workflow_dispatch deploy job: no `environment:`, no other workflow, no pull_request_target, no runner provisioning code.",
+      "deployment": "Owner-observed only, non-destructive: (1) In Settings > Actions > Runners, record whether the oci-deploy runner is repository-level or in an org runner group, and that group's repository and workflow restrictions, e.g. 'Selected workflows' limited to .github/workflows/ci.yml@refs/heads/main, plus whether it is registered --ephemeral. (2) Record repository visibility and the Settings > Actions > General 'Fork pull request workflows' approval policy. (3) Record collaborators with write access and the branch protection/rulesets on main and on other branches. (4) As the owner, on a throwaway branch, push a workflow with a single job `runs-on: [self-hosted, linux, ARM64, oci-deploy]` whose only step is `echo marker; id; hostname`, with no checkout and no deploy. Observe whether db2 picks it up, then delete the branch. (5) On one node, run `sudo -l -U ubuntu` to record the sudo scope of the deploy identity."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "compose.be_edge-joinable-network-trusts-static-proxy-ip-for-forwarded-headers",
+    "title": "api is exposed on the externally joinable be_edge network, and uvicorn trusts forwarded headers from a static IP on that network (compose mode)",
+    "description": "In the legacy compose.yaml deployment, the api service joins the edge network (compose.yaml:42) and listens on 0.0.0.0:8000 (compose.yaml:44). edge is the fixed-name bridge be_edge, 172.30.250.0/24 (compose.yaml:92-95). compose.yaml:90-91 documents that other compose projects, such as the separately deployed partner demo-host that Caddy publishes on the demo hostname (deploy/Caddyfile:32-46), join be_edge as an external network. uvicorn's only forwarded-header trust anchor is the source address 172.30.250.10 (--proxy-headers --forwarded-allow-ips 172.30.250.10, compose.yaml:45), which compose assigns to nginx with ipv4_address (compose.yaml:64). nginx is not the only path to the api, because any be_edge co-tenant can connect to api:8000 directly. That bypasses nginx's limit_req zone=api (30r/s, burst 60) and limit_conn upload 4 (deploy/nginx.conf:61,64), the edge throttles meant to complement the app's per-process upload slots. In that direct case, uvicorn keeps the co-tenant's real peer address, so client_ip is not forged. The trust anchor is only an IP on a shared IPAM pool. A co-tenant that is attached with, or obtains, 172.30.250.10, for example while nginx is stopped or being recreated (Docker accepts a static ipv4_address request in a user-defined subnet when it is free), is treated as the trusted proxy. Its X-Forwarded-For then becomes request.client.host and client_ip() (app/core/security.py:107-110). That lets it rotate the per-IP 'auth' and 'session_auth' rate-limit buckets (app/core/auth.py:54,74) and satisfy a partner's allowed_cidrs check (app/core/auth.py:66) with a leaked key, without going through nginx. Bearer-key and session-token authentication are still required. A local check against the pinned uvicorn 0.54.0 ProxyHeadersMiddleware confirmed that the client is replaced with the last X-Forwarded-For entry only when the peer is 172.30.250.10 (agents/v-be-5/artifacts/check-1.txt). Docker address claiming and direct api reachability were not executed locally. A separate root cause, nginx real_ip trusting the whole be_edge subnet, is tracked as edge/compose-nginx-realip-trusts-be_edge-subnet and is not part of this record.",
+    "claimed_root_cause": "The api's network placement and proxy-trust anchor are tied to the shared, externally joinable be_edge network. The api is attached to be_edge and listens on all interfaces, so nginx is not an enforced chokepoint. uvicorn identifies its trusted proxy only by the static address 172.30.250.10 in a subnet whose addresses any co-tenant can request. The invariant in the code comment at app/core/security.py:108-109 ('service port exposed only on the internal network') and in the design review is that only nginx can reach the api and set client IP. That invariant needs a private nginx-to-api network that no other project can join, and this is missing.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "compose.yaml",
+        "line": 93,
+        "scope": "networks.edge (name: be_edge, subnet 172.30.250.0/24)",
+        "description": "Fixed-name bridge network that compose.yaml:90-91 documents as joined by other compose projects (partner demo) through external: true. A container on it is the lower-trust caller."
+      },
+      {
+        "kind": "propagation",
+        "file": "compose.yaml",
+        "line": 42,
+        "scope": "services.api.networks: [default, edge]; command --host 0.0.0.0 --port 8000 (:44)",
+        "description": "api is attached to be_edge and listens on all interfaces, so any be_edge co-tenant can open TCP to api:8000 without passing through nginx's limit_req/limit_conn."
+      },
+      {
+        "kind": "propagation",
+        "file": "compose.yaml",
+        "line": 45,
+        "scope": "services.api.command --proxy-headers --forwarded-allow-ips 172.30.250.10",
+        "description": "uvicorn trusts X-Forwarded-For only by source IP 172.30.250.10. That address is pinned to nginx by ipv4_address (compose.yaml:64), but it sits in the shared be_edge IPAM pool, where a co-tenant can request it when it is free."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/core/security.py",
+        "line": 107,
+        "scope": "client_ip()",
+        "description": "Returns request.client.host, which uvicorn's proxy-headers middleware sets to the X-Forwarded-For value for a peer at 172.30.250.10."
+      },
+      {
+        "kind": "sink",
+        "file": "app/core/auth.py",
+        "line": 66,
+        "scope": "require_partner: ip_allowed(client_ip(request), partner.allowed_cidrs); rate_limit keys at :54 and :74",
+        "description": "A forged client_ip from a peer holding 172.30.250.10 satisfies the partner CIDR allowlist and selects the per-IP auth/session_auth rate-limit bucket. Direct api access also skips the nginx edge throttles."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "compose.yaml",
+        "line": 90,
+        "description": "Comment: be_edge has a fixed name so that other compose projects (partner demo, etc.) can join it as an external network; bridge networks are joinable without attachable."
+      },
+      {
+        "file": "deploy/Caddyfile",
+        "line": 32,
+        "description": "The partner demo is a separate compose project that joins be_edge, and Caddy publishes it on the demo hostname (reverse_proxy demo-host:8000 at :46)."
+      },
+      {
+        "file": "compose.yaml",
+        "line": 44,
+        "description": "uvicorn binds 0.0.0.0:8000. Together with networks [default, edge] at :42, this makes api:8000 reachable from every be_edge container."
+      },
+      {
+        "file": "compose.yaml",
+        "line": 64,
+        "description": "nginx ipv4_address 172.30.250.10, with the comment 'the only address the service trusts proxy headers from'. This is an IP-only trust anchor inside the shared subnet."
+      },
+      {
+        "file": "deploy/nginx.conf",
+        "line": 61,
+        "description": "limit_req zone=api burst=60 and limit_conn upload 4 (:64) apply only to traffic that passes through nginx. Direct api:8000 connections skip them."
+      },
+      {
+        "file": "app/core/security.py",
+        "line": 108,
+        "description": "Comment states the invariant that the service port is exposed only on the internal network and that only nginx's fixed-IP X-Forwarded-For is honored. be_edge is not an internal-only network."
+      },
+      {
+        "file": "agents/v-be-5/artifacts/check-1.txt",
+        "line": 2,
+        "description": "Sandboxed check against pinned uvicorn 0.54.0 ProxyHeadersMiddleware(trusted_hosts=172.30.250.10): peer .10 with XFF 203.0.113.77 gives client 203.0.113.77; peer .20 keeps its own address; the last XFF entry is used."
+      },
+      {
+        "file": "docs/개발/review/r2_설계검토_codex.md",
+        "line": 131,
+        "description": "Design review invariant: IP restriction is only meaningful if nginx normalizes trusted proxy headers and direct app access is blocked."
+      }
+    ],
+    "blockers": [
+      "Whether, in the live deployment, an untrusted or compromisable container (for example the internet-exposed partner demo-host or any other external compose project) is actually attached to be_edge. Source invites this but cannot prove it, and the attack requires code execution or request forgery inside a be_edge co-tenant.",
+      "Which deployment mode is live. This exposure applies only to the legacy compose.yaml ingress. infra/oci/templates/api.compose.yaml uses a private, unnamed, non-external edge network.",
+      "Direct api:8000 reachability from a second compose project, and whether a co-tenant can obtain 172.30.250.10 (for example while nginx is stopped or recreated), were not executed locally, because the approved sandbox has no Docker and no network. Only the uvicorn trust behaviour was reproduced (check-1)."
+    ],
+    "validation_plan": {
+      "local": "On an isolated lab host with Docker and dummy secrets (not the audit sandbox), bring up compose.yaml without the prod profile and create a dummy partner with allowed_cidrs=198.51.100.0/24. In a second compose project, start a throwaway container with networks: {be_edge: {external: true}}. (a) From it, curl http://api:8000/api/v1/health and send more than 90 requests in one second to confirm direct reachability with no nginx 503/limit_req. (b) Run docker compose stop nginx, then start a second throwaway container with be_edge ipv4_address 172.30.250.10. From it, run curl -H 'Authorization: Bearer <dummy key>' -H 'X-Forwarded-For: 198.51.100.9' http://api:8000/api/v1/sessions/<dummy id>. Expect a result past the IP check (404/200, not the partner_ip_rejected 401) and distinct rl:auth:* keys when X-Forwarded-For rotates. Then remove the lab stack.",
+      "deployment": "Owner, read-only on the live host: run docker network inspect be_edge to list every attached container, its compose project and its IPv4 address, and decide whether any is outside the BE trust boundary (for example demo-host). Confirm whether compose.yaml (legacy) or the OCI template is the active ingress, and whether the api container is attached to be_edge. No requests should be sent to production."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "edge/compose-nginx-realip-trusts-be_edge-subnet",
+    "title": "Compose nginx trusts X-Forwarded-For from the entire shared be_edge /24, so any co-attached container (or a host-loopback client relayed from the bridge gateway) can forge the client IP used by partner IP allowlists and per-IP auth rate limits",
+    "description": "In the compose deployment, deploy/nginx.conf:36-37 sets set_real_ip_from 172.30.250.0/24 with real_ip_header X-Forwarded-For. That range is the whole fixed-name be_edge bridge network (compose.yaml:92-95), which compose.yaml:90 documents as joined by other compose projects. Caddy proxies the partner-demo hostname to demo-host:8000 (deploy/Caddyfile:46), and the docs describe demo-host as a separate repo/compose project (photo-guard-demo-host) run on the same VM by the same team as a fictional partner, not as a third-party company. Any process that controls a container attached to be_edge can connect to nginx:8080 and send X-Forwarded-For: <chosen IP>. nginx real_ip replaces $remote_addr with that value, and nginx.conf:57 forwards it as X-Forwarded-For to the api. uvicorn trusts the header because it arrives from nginx's fixed address 172.30.250.10 (compose.yaml:45, 64). client_ip() (app/core/security.py:106-109) then returns the forged address. That address decides ip_allowed() for the partner allowlist (app/core/auth.py:66), whose stated purpose is that a leaked key cannot be used outside the registered server, and it keys the auth (auth.py:54) and session_auth (auth.py:74) rate limits as well as the nginx limit_req/limit_conn zones. Exploiting the allowlist bypass still requires a valid partner API key; rotating the rate-limit key needs no credential. Direct connections from a be_edge peer to api:8000 are not spoofable, because uvicorn trusts only 172.30.250.10. A local check (agents/v-be-1/artifacts/check-1.txt) confirms the application half. With uvicorn ProxyHeadersMiddleware configured as in compose.yaml:45, a request from 172.30.250.10 carrying X-Forwarded-For 203.0.113.7 passed a dummy partner's 203.0.113.7/32 allowlist (404, session absent). The same header sent from 172.30.250.20 was rejected with 401. The nginx half (real_ip accepting the header from a non-Caddy be_edge peer) and the set of containers actually attached to be_edge were not observed. The comment at nginx.conf:34-35 says headers from outside Caddy are ignored. That is wrong for any be_edge peer. It may also be wrong for 127.0.0.1:8080 clients if Docker's userland proxy relays them from the gateway 172.30.250.1. The OCI deployment (CF-Connecting-IP trusted only from the LB subnet) does not share this pattern.",
+    "claimed_root_cause": "set_real_ip_from trusts the entire shared be_edge /24 (it was widened because Caddy has a dynamic address there) instead of a single fixed proxy address on a network that only the proxy and nginx can join. Trust in X-Forwarded-For is therefore granted to every container attached to an externally joinable network, and to the bridge gateway address.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "compose.yaml",
+        "line": 93,
+        "scope": "networks.edge",
+        "description": "The edge network is given the fixed name be_edge with subnet 172.30.250.0/24 (line 95) and is documented at line 90 as joined by other compose projects via external: true. A container on it can open a TCP connection to nginx:8080 with arbitrary request headers."
+      },
+      {
+        "kind": "propagation",
+        "file": "deploy/nginx.conf",
+        "line": 36,
+        "scope": "http",
+        "description": "set_real_ip_from 172.30.250.0/24 with real_ip_header X-Forwarded-For (line 37) accepts X-Forwarded-For from any be_edge source address and uses it as $remote_addr."
+      },
+      {
+        "kind": "propagation",
+        "file": "deploy/nginx.conf",
+        "line": 57,
+        "scope": "server",
+        "description": "proxy_set_header X-Forwarded-For $remote_addr forwards the attacker-chosen address to the api."
+      },
+      {
+        "kind": "propagation",
+        "file": "compose.yaml",
+        "line": 45,
+        "scope": "services.api.command",
+        "description": "uvicorn --proxy-headers --forwarded-allow-ips 172.30.250.10 trusts the header from nginx (fixed IP at line 64) and sets request.client.host to the forwarded value."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/core/security.py",
+        "line": 109,
+        "scope": "client_ip",
+        "description": "client_ip returns request.client.host."
+      },
+      {
+        "kind": "sink",
+        "file": "app/core/auth.py",
+        "line": 66,
+        "scope": "require_partner",
+        "description": "ip_allowed(client_ip(request), partner.allowed_cidrs) accepts the forged address. The same value keys the auth (line 54) and session_auth (line 74) rate limits."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "deploy/nginx.conf",
+        "line": 36,
+        "description": "The trusted proxy range is the whole /24, not Caddy's address. The comment at lines 34-35 assumes only Caddy sends from that range and that other headers are ignored."
+      },
+      {
+        "file": "compose.yaml",
+        "line": 90,
+        "description": "Comment states that other compose projects, such as the partner demo, join be_edge via networks: {be_edge: {external: true}}. Line 91 notes that bridge networks are joinable without the attachable option."
+      },
+      {
+        "file": "deploy/Caddyfile",
+        "line": 46,
+        "description": "Caddy proxies to demo-host:8000, and line 32 describes demo-host as a separate compose project on be_edge. That project therefore shares the trusted subnet."
+      },
+      {
+        "file": "compose.yaml",
+        "line": 60,
+        "description": "nginx publishes 127.0.0.1:8080. With Docker's userland proxy, those connections reach nginx from the be_edge gateway 172.30.250.1, which falls inside the trusted range. This depends on the daemon's userland-proxy setting, which the repository does not show."
+      },
+      {
+        "file": "compose.yaml",
+        "line": 42,
+        "description": "api is also attached to edge, so be_edge peers can reach api:8000 directly. uvicorn trusts only 172.30.250.10, so that path uses the peer's real IP and allows no spoofing (confirmed locally in check-1)."
+      },
+      {
+        "file": "app/core/auth.py",
+        "line": 66,
+        "description": "The partner IP allowlist decision consumes client_ip(). The comment says a leaked key cannot be used outside the registered server."
+      },
+      {
+        "file": "agents/v-be-1/artifacts/check-1.txt",
+        "line": 1,
+        "description": "Sandbox pytest wrapped api.app in uvicorn ProxyHeadersMiddleware(trusted_hosts=172.30.250.10) with a dummy partner allowlisted to 203.0.113.7/32. From peer 172.30.250.10 with XFF 203.0.113.7 the result was 404 (allowlist passed). From peer 172.30.250.20 with the same XFF it was 401. From 172.30.250.10 with XFF 198.51.100.9 it was 401."
+      }
+    ],
+    "blockers": [
+      "nginx 1.29 real_ip behaviour with this config (accepting X-Forwarded-For from a non-Caddy be_edge address) could not be executed: the approved sandbox has no nginx image and pulls are forbidden. Only the uvicorn/app half was reproduced locally (check-1).",
+      "The containers actually attached to be_edge on the compose host (demo-host or any other project), and who can control them, are owner-observed facts outside the repository. Without a non-Caddy peer, only the host-loopback path remains.",
+      "Whether the compose deployment with Caddy (prod profile) is live, rather than OCI, is not settled by source. The OCI path is not affected.",
+      "Whether Docker's userland proxy is enabled, which would make 127.0.0.1:8080 clients arrive from 172.30.250.1, is a daemon setting not visible in the repository."
+    ],
+    "validation_plan": {
+      "local": "On an isolated machine with no external network, create a docker bridge network with subnet 172.30.250.0/24. Run the pinned nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de at 172.30.250.10 with deploy/nginx.conf, and replace the api upstream with a stub container named api that echoes the X-Forwarded-For it receives. From a second container at 172.30.250.20, send GET http://172.30.250.10:8080/api/v1/health with X-Forwarded-For: 203.0.113.7 and confirm the stub sees 203.0.113.7. Optionally repeat via the published 127.0.0.1:8080 port to observe the gateway case. The api half is already reproduced in agents/v-be-1/artifacts/check-1.txt (allowlisted 203.0.113.7/32 accepted only when forwarded via 172.30.250.10).",
+      "deployment": "On the compose host, the owner runs the read-only command docker network inspect be_edge and records each attached container's name, IPv4 address and owning compose project. Any container other than caddy, nginx and api confirms the precondition. Also check docker info / daemon.json for the userland-proxy setting. Fix: assign Caddy a static ipv4_address on edge and set set_real_ip_from to that /32 only, or put Caddy and nginx on a dedicated internal network that no other project joins, and keep the api and nginx off the shared be_edge network."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "photoguard/invisible.py:unkeyed-mark-transplant",
+    "title": "Unkeyed invisible mark lets any photo recipient read a session's exact trace token and copy it into other images (false leak attribution) or strip it",
+    "description": "The 64-bit per-session trace token is embedded with a keyless, fully deterministic scheme: fixed block-to-bit slots ((bx + 8*by) mod 64), a fixed DCT coefficient pair and fixed margins. Anyone holding a delivered photo, such as partner staff or a parent or other downstream recipient, can run the repository's public invisible.extract() to recover the exact ledger token and invisible.embed() to write it into any other image. POST /api/v1/trace (scoped to the calling partner) and the operator CLI trace (all partners when --partner is omitted) then attribute that image to the victim session with near-1.0 confidence. This includes an unrelated photo and a photo genuinely delivered in a different session. The 06 design threat model says tampering is controlled by exact 64-bit matching, but that control does not help when the whole token is copied. Because there is no key, a leaker can also overwrite the mark with a random token, and trace then returns found:false for a genuine leaked photo.",
+    "root_cause": "photoguard/invisible.py uses no secret in embed() or extract(). Bit placement (_slots), carrier coefficients (PAIR) and thresholds (MARGIN, EMBED_MIN, DECODE_MIN) are module constants, and extract() returns the plaintext token, which equals sessions.mark_token. find_by_marks treats any image carrying those 64 bits as coming from that session. There is no binding to the image content and no secret that a forger lacks.",
+    "intended_behavior": "Only the service, which holds a secret, should be able to produce an image that trace attributes to a given session. Recipients should not be able to read the ledger token or reproduce the embedding, so trace attribution cannot be moved to content that was never delivered in that session or removed with the public code.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/services/api.py",
+        "line": 298,
+        "scope": "complete",
+        "description": "POST /api/v1/session/complete generates the per-session mark = secrets.token_bytes(8) and passes it to jobs.normalize_isolated. The marked photo is then delivered to the partner and redistributed to lower-trust recipients"
+      },
+      {
+        "kind": "propagation",
+        "file": "photoguard/image.py",
+        "line": 94,
+        "scope": "_with_mark",
+        "description": "The delivered image's luma is marked with invisible.embed(y, token). No key argument exists"
+      },
+      {
+        "kind": "propagation",
+        "file": "photoguard/invisible.py",
+        "line": 73,
+        "scope": "_slots/embed",
+        "description": "The bit index per block is the constant (bx + 8*by) mod 64, and the bit is carried by the fixed order of |c(1,2)| vs |c(2,1)|. Anyone with the public code can recover the plaintext token and re-embed it"
+      },
+      {
+        "kind": "propagation",
+        "file": "app/services/api.py",
+        "line": 339,
+        "scope": "_deliver_and_record",
+        "description": "The same plaintext token is stored as sessions.mark_token (UNIQUE) after delivery"
+      },
+      {
+        "kind": "propagation",
+        "file": "app/services/api.py",
+        "line": 361,
+        "scope": "trace",
+        "description": "The uploaded image goes to jobs.extract_isolated -> read_marks -> invisible.extract/extract_search, which return plaintext token candidates"
+      },
+      {
+        "kind": "sink",
+        "file": "app/core/sessions.py",
+        "line": 80,
+        "scope": "find_by_marks",
+        "description": "An exact mark_token match within the partner returns the victim session. api.py:369-373 reports found:true with session_id, state, mode, exposed_count, confidence and completed_at"
+      }
+    ],
+    "evidence": [
+      {
+        "file": "photoguard/invisible.py",
+        "line": 14,
+        "description": "The carrier pair PAIR is a public constant, and MARGIN, EMBED_MIN, DECODE_MIN and GRID (lines 15-18) are also constants. No key appears anywhere in the module"
+      },
+      {
+        "file": "photoguard/invisible.py",
+        "line": 135,
+        "description": "extract() returns the raw 8-byte token and an agreement score for any image"
+      },
+      {
+        "file": "app/core/sessions.py",
+        "line": 74,
+        "description": "find_by_marks takes an exact token match as attribution, with no binding to image content"
+      },
+      {
+        "file": "docs/개발/06_비가시표식_설계.md",
+        "line": 21,
+        "description": "The threat model's Tampering row relies on exact 64-bit matching to stop a photo being pointed at another session. Copying the whole token defeats that control"
+      },
+      {
+        "file": "app/cli.py",
+        "line": 206,
+        "description": "The operator CLI trace has the same root cause and matches across all partners when --partner is omitted"
+      },
+      {
+        "file": "agents/v-be-6/artifacts/check-1.txt",
+        "line": 1,
+        "description": "Independent sandbox reproduction. The recipient-read token equals the ledger token. An unrelated photo and session B's genuine photo, re-marked with session A's token using only invisible.embed, both trace to session A. Session A's photo re-marked with a random token returns found:false"
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "data_state",
+        "description": "The attacker holds at least one photo delivered in the target session (partner staff, or a parent or other recipient after the partner redistributes it). Both the source and target images must have sides of at least 128px and enough textured blocks to carry the mark."
+      },
+      {
+        "kind": "authentication_level",
+        "description": "Forging or stripping needs no credential. For the misattribution to take effect, someone holding the target partner's API key must submit the image to POST /api/v1/trace, or the operator must run the CLI trace. Attribution only reaches sessions whose photos the attacker holds."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "A recipient of a delivered, marked photo who wants another image attributed to that session (framing), or who wants to remove attribution before leaking.",
+      "payloads": [
+        "token, _ = photoguard.invisible.extract(luma(delivered_photo))",
+        "forged = rgb + (photoguard.invisible.embed(luma(other_image), token) - luma(other_image)), re-encoded as JPEG q90",
+        "stripped = the same re-embedding applied to delivered_photo with secrets.token_bytes(8)"
+      ],
+      "instructions": [
+        "In the approved loopback-only sandbox with dummy secrets, deliver two sessions A and B for one test partner using tests.test_trace.deliver_photo, and capture the photos the callback server received.",
+        "Read session A's token from its received photo with invisible.extract on the luma and compare it with sessions.mark_token.",
+        "POST an unrelated textured JPEG (textured_jpeg(seed=11)) to /api/v1/trace and observe found:false. Re-mark it with A's token using only invisible.embed on the luma, then POST it again.",
+        "Re-mark session B's genuine delivered photo with A's token and POST it to /api/v1/trace.",
+        "Re-mark session A's genuine photo with a random 8-byte token and POST it to /api/v1/trace."
+      ],
+      "observed_result": "A ledger c15d0a0c8af51813, recipient read c15d0a0c8af51813, agreement 1.0. The genuine B photo traced to B (s_1ee5ae7c529957c3). Unrelated photo before re-marking: found:false. After re-marking: found:true, session_id s_63e3358135f0377e (A), confidence 1.0. B's photo re-marked with A's token: found:true, session A, confidence 0.998. A's photo re-marked with a random token: found:false."
+    },
+    "remediation": {
+      "strategy": "Key the mark. Derive a per-deployment MARK_KEY (for example from SECRETS_KEY via HKDF) and pass it explicitly to the isolated child, because the child environment is scrubbed. Use the key to (a) permute block-to-bit slots and select the coefficient pair per block with a keyed PRF, and (b) embed a keyed 64-bit permutation of the ledger token instead of the plaintext token, so recipients cannot read or reproduce the ledger value. extract and extract_search must take the same key. Keyed embedding does not stop blind removal attacks such as heavy filtering, so also update the 06 threat model to state that trace output is an investigative lead, not proof of origin. Add regression tests asserting that a token extracted without the key differs from mark_token, and that an image re-marked with the keyless code does not resolve.",
+      "code_changes": [
+        {
+          "file_name": "photoguard/invisible.py",
+          "fixed_code": "import hashlib\nimport hmac\n\ndef _keyed_slots(key: bytes, bh: int, bw: int) -> np.ndarray:\n    seed = int.from_bytes(hmac.new(key, f'slots:{bh}x{bw}'.encode(), hashlib.sha256).digest()[:8], 'big')\n    return np.random.Generator(np.random.PCG64(seed)).integers(0, BITS, bh * bw)\n\ndef _wrap(key: bytes, token: bytes) -> bytes:\n    # 64-bit keyed permutation (e.g. 4-round Feistel with HMAC-SHA256 round function); _unwrap inverts it\n    ...\n\ndef embed(y, token, key: bytes):\n    bits = _token_bits(_wrap(key, token))\n    # use _keyed_slots(key, ...) instead of _slots(...)\n    ...\n\ndef extract(y, key: bytes):\n    # same keyed slots; return _unwrap(key, packed), agreement\n    ..."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Any recipient of a delivered photo can do this with the repository's deterministic public code and no secret. However, misattribution only reaches sessions whose photos the attacker holds, and it takes effect only when the partner or operator runs a trace on the image."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Leak-attribution integrity is broken: unrelated content, or a photo from another session, is reported as leaked from a specific class session, and genuine leaks can be made untraceable. No personal data is disclosed and no authorization decision depends on the trace result, but it may be used to blame a teacher, class or partner."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "The source shows no key in embed or extract. An independent end-to-end reproduction through POST /api/v1/trace in the sandbox (agents/v-be-6/artifacts/check-1.txt) confirmed reading the token, transplanting it into an unrelated photo and into another session's genuine photo, and stripping it."
+    }
+  }
+]

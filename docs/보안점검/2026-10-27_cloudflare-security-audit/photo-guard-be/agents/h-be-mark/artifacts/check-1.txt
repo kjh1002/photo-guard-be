@@ -1,0 +1,66 @@
+COMMAND: bash _sandbox/run-be-pod.sh h-be-mark <scratch> python -m pytest -q -s -p no:cacheprovider -W ignore::DeprecationWarning /scratch/test_check1.py
+LIMITS: --network none (loopback only), read-only rootfs, cap-drop ALL, no-new-privileges, 1GiB mem, 1 CPU, 128 pids, 64MiB fsize, 600s wall; env HOME=/scratch PYTHONPATH=/target PG_TEST_DB=photoguard_t1 REDIS_TEST_DB=2; dummy random secrets (redacted below)
+INPUT (test_check1.py):
+"""h-be-mark check-1: unkeyed mark can be read by any photo holder and transplanted / stripped."""
+import io
+import secrets
+
+import numpy as np
+from PIL import Image
+
+from tests.conftest import *  # noqa
+from tests.conftest import session_row
+from tests.test_trace import deliver_photo, post_trace, textured_jpeg
+from photoguard import invisible
+from photoguard.image import normalize, _luma
+
+
+def _read_token(photo: bytes) -> tuple[bytes, float]:
+    with Image.open(io.BytesIO(photo)) as im:
+        return invisible.extract(_luma(im.convert("RGB")))
+
+
+def test_mark_transplant_and_strip(partner, callback_server):
+    session_id, photo = deliver_photo(partner, callback_server)
+    ledger = bytes(session_row(session_id)["mark_token"])
+    # 1. a recipient reads the exact 64-bit token with the public, keyless algorithm
+    token, agreement = _read_token(photo)
+    print("ledger_token", ledger.hex(), "recipient_read", token.hex(), "agreement", round(agreement, 3))
+    assert token == ledger
+    # 2. transplant into an unrelated photo that never went through the session
+    unrelated = textured_jpeg(seed=5)
+    assert post_trace(partner["key"], unrelated).json() == {"found": False}
+    forged = normalize(unrelated, "image/jpeg", token).jpeg
+    r = post_trace(partner["key"], forged)
+    print("forged_trace", r.status_code, r.json())
+    assert r.json()["found"] is True and r.json()["session_id"] == session_id
+    # 3. strip: overwrite the genuine leaked photo's mark with a random token
+    stripped = normalize(photo, "image/jpeg", secrets.token_bytes(8)).jpeg
+    r2 = post_trace(partner["key"], stripped)
+    print("stripped_trace", r2.status_code, r2.json())
+    assert r2.json() == {"found": False}
+OUTPUT:
+partner_id=cp_025973fa
+api_key=<redacted>
+webhook_secret=<redacted>
+2026-10-27 03:21:42,814 INFO request id=319b3b149e864eec method=POST path=/api/v1/sessions status=201 ms=27
+2026-10-27 03:21:42,824 INFO request id=c235f94dc7ab4dcf method=GET path=/api/v1/session status=200 ms=7
+2026-10-27 03:21:43,638 INFO session finished session=s_0a364a2649746e08 result=delivered attempts=1
+2026-10-27 03:21:43,640 INFO request id=22e7caaab0244223 method=POST path=/api/v1/session/complete status=200 ms=748
+ledger_token 5569af770bb07856 recipient_read 5569af770bb07856 agreement 0.999
+2026-10-27 03:21:44,816 WARNING security_event kind=trace_not_found route=/api/v1/trace partner=cp_025973fa
+2026-10-27 03:21:44,816 INFO request id=d0ee5581681147f8 method=POST path=/api/v1/trace status=200 ms=1121
+2026-10-27 03:21:45,438 INFO trace matched session=s_0a364a2649746e08
+2026-10-27 03:21:45,438 INFO request id=1c973da8b78f4814 method=POST path=/api/v1/trace status=200 ms=594
+forged_trace 200 {'found': True, 'session_id': 's_0a364a2649746e08', 'state': 'delivered', 'mode': 'group', 'exposed_count': 1, 'confidence': 0.999, 'completed_at': '2026-10-27T03:21:43.638173+00:00'}
+2026-10-27 03:21:46,098 WARNING security_event kind=trace_not_found route=/api/v1/trace partner=cp_025973fa
+2026-10-27 03:21:46,098 INFO request id=92301d5fe2b94316 method=POST path=/api/v1/trace status=200 ms=638
+stripped_trace 200 {'found': False}
+.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 4.60s

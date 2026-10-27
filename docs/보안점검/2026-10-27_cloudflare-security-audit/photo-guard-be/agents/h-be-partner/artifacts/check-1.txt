@@ -1,0 +1,56 @@
+Command: bash _sandbox/run-be-pod.sh h-be-partner <scratch> python -m pytest -q -s -p no:cacheprovider -W ignore::DeprecationWarning /scratch/test_check1.py
+Limits: --network none (loopback only), read-only rootfs, cap-drop ALL, 1GiB mem, 1 CPU, 128 pids, 64MiB fsize, 600s; dummy random .env; dummy partner keys redacted below.
+Input: /scratch/test_check1.py (two dummy partners A/B; idempotency-key reuse, cross-tenant GET, forged key prefix, env swap, session-token-as-bearer, cross-tenant trace).
+--- output ---
+partner_id=cp_9ef08fb1
+api_key=pk_test_cp_9ef08fb1_<REDACTED-dummy>
+webhook_secret=<REDACTED-dummy>
+partner_id=cp_bf2bf7a1
+api_key=pk_test_cp_bf2bf7a1_<REDACTED-dummy>
+webhook_secret=<REDACTED-dummy>
+2026-10-26 08:59:35,043 INFO request id=51e8e1ff16224b6f method=POST path=/api/v1/sessions status=201 ms=30
+2026-10-26 08:59:35,052 INFO request id=ceee51c89a894542 method=POST path=/api/v1/sessions status=201 ms=6
+idem same key across tenants -> distinct sessions OK
+2026-10-26 08:59:35,060 INFO request id=50344d5ff5684f5a method=GET path=/api/v1/sessions/{session_id} status=404 ms=5
+B GET A session -> 404
+2026-10-26 08:59:35,064 WARNING security_event kind=partner_rejected route=/api/v1/sessions/{session_id}
+2026-10-26 08:59:35,064 INFO request id=34b3a88ec6fd4d2d method=GET path=/api/v1/sessions/{session_id} status=401 ms=2
+forged prefix key -> 401
+2026-10-26 08:59:35,069 WARNING security_event kind=partner_rejected route=/api/v1/sessions/{session_id}
+2026-10-26 08:59:35,070 INFO request id=2243425a9b294477 method=GET path=/api/v1/sessions/{session_id} status=401 ms=3
+env swap -> 401
+2026-10-26 08:59:35,073 WARNING security_event kind=partner_rejected route=/api/v1/sessions/{session_id}
+2026-10-26 08:59:35,073 INFO request id=e942986eb49d41b2 method=GET path=/api/v1/sessions/{session_id} status=401 ms=1
+session token as bearer -> 401
+.partner_id=cp_d15b1825
+api_key=pk_test_cp_d15b1825_<REDACTED-dummy>
+webhook_secret=<REDACTED-dummy>
+partner_id=cp_30d7dd79
+api_key=pk_test_cp_30d7dd79_<REDACTED-dummy>
+webhook_secret=<REDACTED-dummy>
+2026-10-26 08:59:35,516 INFO request id=9cfbe850f9404737 method=POST path=/api/v1/sessions status=201 ms=4
+2026-10-26 08:59:35,530 INFO request id=4ebb9024051143b4 method=GET path=/api/v1/session status=200 ms=12
+2026-10-26 08:59:36,325 INFO session finished session=s_5fe508f285ea2b6d result=delivered attempts=1
+2026-10-26 08:59:36,326 INFO request id=54e4d8b29bfb4f3d method=POST path=/api/v1/session/complete status=200 ms=733
+2026-10-26 08:59:36,335 INFO request id=20d28fcf777f4c68 method=POST path=/api/v1/sessions status=201 ms=6
+2026-10-26 08:59:36,344 INFO request id=974cdadfd56249b6 method=GET path=/api/v1/session status=200 ms=6
+2026-10-26 08:59:37,060 INFO session finished session=s_5f35c89b4ce52451 result=delivered attempts=1
+2026-10-26 08:59:37,060 INFO request id=ae8792a24d464166 method=POST path=/api/v1/session/complete status=200 ms=661
+2026-10-26 08:59:37,675 WARNING security_event kind=trace_not_found route=/api/v1/trace partner=cp_30d7dd79
+2026-10-26 08:59:37,675 INFO request id=a6d26daa5b4b4cd1 method=POST path=/api/v1/trace status=200 ms=606
+2026-10-26 08:59:38,233 INFO trace matched session=s_5fe508f285ea2b6d
+2026-10-26 08:59:38,234 INFO request id=bfae95ecbed14271 method=POST path=/api/v1/trace status=200 ms=556
+B trace: 200 {'found': False} | A trace found: True True
+2026-10-26 08:59:38,818 WARNING security_event kind=trace_not_found route=/api/v1/trace partner=cp_30d7dd79
+2026-10-26 08:59:38,818 INFO request id=8cd9ae4507fa46d0 method=POST path=/api/v1/trace status=200 ms=582
+2026-10-26 08:59:39,448 INFO trace matched session=s_5fe508f285ea2b6d
+2026-10-26 08:59:39,449 INFO request id=f8c9fe7209a04146 method=POST path=/api/v1/trace status=200 ms=628
+B trace: 200 {'found': False} | A trace found: True True
+.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2 passed, 1 warning in 5.77s

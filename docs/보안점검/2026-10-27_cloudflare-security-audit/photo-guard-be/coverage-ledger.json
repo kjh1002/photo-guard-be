@@ -1,0 +1,3061 @@
+[
+  {
+    "coverage_id": ".github%2Fworkflows%2Fci.yml%23jobs::.github%2Fworkflows%2Fci.yml%23deploy::.github%2Fworkflows::SUPPLY-CHAIN-AND-RELEASE.md%23Untrusted%20code%20in%20a%20privileged%20workflow",
+    "canonical_refs": {
+      "surface": ".github/workflows/ci.yml#jobs",
+      "boundary": ".github/workflows/ci.yml#deploy",
+      "subsystem": ".github/workflows",
+      "attack_class": "SUPPLY-CHAIN-AND-RELEASE.md#Untrusted code in a privileged workflow"
+    },
+    "surface": "CI workflow and release path",
+    "boundary": "Deploy gate and self-hosted runner authority",
+    "subsystem": "CI/CD",
+    "attack_class": "Untrusted code in a privileged workflow",
+    "starting_paths": [
+      ".github/workflows/ci.yml",
+      "infra/oci/scripts/deploy.sh",
+      "infra/oci/templates/release.sh",
+      "infra/oci/templates/bootstrap.sh",
+      "infra/oci/runner.tf",
+      "Dockerfile",
+      "requirements.lock",
+      "requirements-dev.txt",
+      "scripts/check.sh"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "SUPPLY-CHAIN-AND-RELEASE.md#Untrusted code in a privileged workflow",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Automation identity overreach",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Mutable and unbound build inputs",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Build-to-promotion substitution",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Universal moves",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "h-be-supply",
+    "reviewed_paths": [
+      ".github/workflows/ci.yml",
+      "Dockerfile",
+      "infra/oci/README.md",
+      "infra/oci/compute.tf",
+      "infra/oci/deployment.json",
+      "infra/oci/runner.tf",
+      "infra/oci/scripts/build-image.sh",
+      "infra/oci/scripts/deploy.sh",
+      "infra/oci/templates/bootstrap.sh",
+      "infra/oci/templates/release.sh",
+      "requirements-dev.txt",
+      "requirements.lock",
+      "requirements.txt",
+      "scripts/check.sh"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-supply",
+        "reviewed_paths": [
+          ".github/workflows/ci.yml",
+          "infra/oci/README.md"
+        ],
+        "invariant": "Contributor-controlled code (pull_request, non-main push) must never run on the self-hosted oci-deploy runner or with deploy authority.",
+        "method": "source",
+        "result": "The only deploy gate is a job-level `if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'` inside ci.yml (line 42). That expression lives in the workflow file that pull_request and branch pushes themselves supply, so it constrains only the unmodified file. No environment protection exists (the comment cites the Free plan), there is no other workflow, and nothing in source limits which workflows or events may target the [self-hosted, linux, ARM64, oci-deploy] labels. The check job for pull_request runs on ubuntu-latest with contents: read, so the unmodified file is safe for PRs. Whether a fork PR or a branch push can redefine runs-on depends on repository visibility, fork-PR approval policy and runner registration scope. None of these is visible in source, so this is recorded as a needs_validation candidate.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-supply",
+        "reviewed_paths": [
+          "infra/oci/scripts/deploy.sh",
+          "infra/oci/runner.tf",
+          "infra/oci/compute.tf",
+          "infra/oci/deployment.json",
+          "infra/oci/templates/release.sh",
+          "infra/oci/templates/bootstrap.sh"
+        ],
+        "invariant": "Authority held by the deploy runner is limited to the release operation.",
+        "method": "source",
+        "result": "The runner sits on db2, the standby Postgres/Redis replica that holds /opt/photoguard/.env from Vault. It holds an SSH identity for ubuntu@ on every node (NSG ingress 22 from db2 to the app and data NSGs, runner.tf:4-31). deploy.sh runs `sudo /opt/photoguard/release.sh` and also `sudo sh -c '...'` (push_fe, line 32), so the deploy SSH identity relies on general passwordless sudo, not a command-restricted sudoers entry. The standby dynamic group gets `use load-balancers` across the compartment (runner.tf:32-41). Any job that lands on this runner gets root-equivalent access on db2 plus SSH/root on all nodes, and can drain LB backends.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-supply",
+        "reviewed_paths": [
+          "Dockerfile",
+          "requirements.lock",
+          "requirements-dev.txt",
+          "requirements.txt",
+          "scripts/check.sh",
+          "infra/oci/scripts/build-image.sh"
+        ],
+        "invariant": "Production image inputs are immutable and the deployed artifact matches the reviewed commit.",
+        "method": "source",
+        "result": "The base image is pinned by sha256 digest. Production deps are installed with --require-hashes from requirements.lock (1054 hashes). The check and deploy jobs both check out the same github.sha (default checkout ref). The image tar goes over SSH stdin to release.sh, which checks only the tag regex and the arm64 architecture, not a digest; producer and consumer are the same trusted runner, so no lower-trust writer was found in the build-to-promotion handoff. Dev-only inputs (requirements-dev.txt is not hash-locked; actions/checkout@v4, setup-python@v5 and semgrep/semgrep:1.179.0 are tag-pinned) run on the hosted check job with contents: read and no secrets. actions/checkout@v4 also runs on the privileged runner (see hardening).",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "ci-self-hosted-oci-deploy-runner-unscoped-to-deploy-gate"
+    ],
+    "unresolved": [],
+    "_hunter": "h-be-supply",
+    "_hardening": [
+      "Use a GitHub environment with required reviewers and a 'main' branch policy for the deploy job, or a runner group restricted to 'Selected workflows: .github/workflows/ci.yml@refs/heads/main', and use an ephemeral runner so docker/build state and workspace credentials do not persist between jobs.",
+      "Replace general sudo for the deploy SSH identity with a sudoers entry restricted to /opt/photoguard/release.sh (and a dedicated FE-sync helper) plus an SSH forced command, instead of `sudo sh -c` in push_fe.",
+      "Pin actions/checkout and actions/setup-python to full commit SHAs. actions/checkout@v4 runs on the privileged self-hosted runner, so a retagged action would execute with deploy authority.",
+      "Bind deploy to an immutable image ID: record `docker image inspect --format {{.Id}}` after build and have release.sh verify that the loaded image ID matches, not only the tag regex and architecture.",
+      "requirements-dev.txt (pytest, bandit, pip-audit and transitive deps) is not hash-locked and the semgrep image is tag-pinned. These run only in the hosted, read-only check job, so this is not a release-path finding.",
+      "Add persist-credentials: false to the checkout in the deploy job."
+    ]
+  },
+  {
+    "coverage_id": "app%2Fcli.py%23main::migrations%2Fsecurity.sql%23GRANT::app%2Fcli.py::ATTACK-CLASSES.md%23Injection",
+    "canonical_refs": {
+      "surface": "app/cli.py#main",
+      "boundary": "migrations/security.sql#GRANT",
+      "subsystem": "app/cli.py",
+      "attack_class": "ATTACK-CLASSES.md#Injection"
+    },
+    "surface": "Operator CLI and migrations",
+    "boundary": "Database roles and grants",
+    "subsystem": "CLI and schema",
+    "attack_class": "Injection",
+    "starting_paths": [
+      "app/cli.py",
+      "migrations/security.sql",
+      "migrations/2026-10-13_sessions_r7.sql",
+      "migrations/2026-10-13_drop_reference_app.sql",
+      "deploy/db-init.sh",
+      "infra/oci/templates/db-init.sh",
+      "app/core/db.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Injection",
+    "selected_companion_blocks": [
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Migration default and ownership confusion",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Retention and queued-work overrun",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Universal moves",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-cli",
+    "reviewed_paths": [
+      "app/cli.py",
+      "app/core/db.py",
+      "app/core/sessions.py",
+      "app/models.py",
+      "deploy/db-init.sh",
+      "infra/oci/templates/db-init.sh",
+      "migrations/2026-10-13_drop_reference_app.sql",
+      "migrations/2026-10-13_sessions_r7.sql",
+      "migrations/security.sql"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-cli",
+        "reviewed_paths": [
+          "app/cli.py",
+          "app/core/db.py"
+        ],
+        "invariant": "No CLI argument or stored value reaches SQL, shell, or format-string sinks unparameterized",
+        "method": "source",
+        "result": "Every CLI query goes through SQLAlchemy ORM or bound text() parameters (cli.py:115-121, 196-209, 258). The only raw driver.execute calls (cli.py:100, 123) run fixed repository SQL files with no interpolation. partner_id arguments are regex-validated with fullmatch cp_[0-9a-f]{8} (cli.py:44,71-74); the CIDR list is normalized through ipaddress.ip_network and length-capped (cli.py:151-160); the name must be 1-64 printable characters; URLs go through check_url. The trace file path is operator-supplied and read only as bytes. Log calls use %-formatting and log only constants, counts, or fixed schema/role names. No shell construction exists. Engines set hide_parameters=True.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-cli",
+        "reviewed_paths": [
+          "migrations/2026-10-13_drop_reference_app.sql"
+        ],
+        "invariant": "Dynamic SQL in the legacy drop migration quotes identifiers and acts only on the fixed role/schema list",
+        "method": "source",
+        "result": "EXECUTE format uses %I for role names taken from a hard-coded ARRAY and for current_database(). DROP SCHEMA names fixed schemas; there is no DROP OWNED. The CLI wrapper refuses to run when public.partners is non-empty (cli.py:115-117) and requires --yes. No injection path.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-cli",
+        "reviewed_paths": [
+          "deploy/db-init.sh",
+          "infra/oci/templates/db-init.sh"
+        ],
+        "invariant": "Role creation scripts do not interpolate passwords or role names into SQL or the shell",
+        "method": "source",
+        "result": "Both scripts pass the role and password as psql -v variables and expand them with :\"role\" (identifier-quoted) and :'pw' (literal-quoted) inside a quoted heredoc (<<'SQL'), so the shell does not expand them and psql quotes them. Roles are created NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT. The OCI variant has no empty-password guard, but an empty PASSWORD '' sets a NULL password in PostgreSQL (login is disabled, not opened). The replicator pg_hba line is a fixed /32 using scram.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-cli",
+        "reviewed_paths": [
+          "migrations/security.sql",
+          "app/models.py"
+        ],
+        "invariant": "After migrate, svc_api cannot delete sessions, write partners, or run DDL; svc_cli cannot insert or update sessions or run DDL; neither role holds superuser, BYPASSRLS, CREATEROLE, or CREATEDB",
+        "method": "local",
+        "result": "After the sandbox migrate, information_schema showed svc_api partners:SELECT and sessions:INSERT,SELECT,UPDATE, and svc_cli partners:DELETE,INSERT,SELECT,UPDATE and sessions:DELETE,SELECT. No PUBLIC table grants. Both roles have rolsuper/rolbypassrls/rolcreaterole/rolcreatedb false. All six out-of-scope operations returned InsufficientPrivilege. security.sql first revokes all of both roles' table, sequence, and schema privileges and then re-grants, so privileges on existing clusters also converge.",
+        "artifact": "agents/h-be-cli/artifacts/check-1.txt"
+      },
+      {
+        "agent_id": "h-be-cli",
+        "reviewed_paths": [
+          "migrations/2026-10-13_sessions_r7.sql",
+          "app/core/sessions.py",
+          "app/models.py"
+        ],
+        "invariant": "Columns added to pre-existing rows get defaults that match what new code assumes (no fail-open default for old records)",
+        "method": "source",
+        "result": "processing rows with a NULL deadline are backfilled to expires_at+90s, which matches the code fallback coalesce(processing_deadline, expires_at+PROCESSING_GRACE) (sessions.py:28,63). So old in-flight rows converge rather than staying stuck. allowed_cidrs NULL means unrestricted; this is the documented default for partners whose IP is unknown (models.py:43), not a migration-introduced bypass. mark_token, image_width, and image_height are NULL on legacy rows, and trace and the CLI exclude NULL widths (cli.py:196) and match only non-NULL tokens. The redundant unique index on mark_token is harmless.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-cli",
+        "reviewed_paths": [
+          "app/cli.py",
+          "app/core/sessions.py"
+        ],
+        "invariant": "Retention purge removes ledger rows past the boundary, and no derived copy outlives it",
+        "method": "source",
+        "result": "purge_sessions deletes sessions whose expires_at is older than now minus session_retention_days (cli.py:254-260), with svc_cli DELETE granted. Child names/consent exist only in the Redis snapshot sess:<id>, which has TTL = session_ttl_seconds (sessions.py:105) and is deleted on terminal transitions. The ledger holds no child data. The encrypted idempotent response (with token) is deleted with the row. No queued processor recreates rows. Scheduling of the purge timer is deployment-owned (infra/oci photoguard-purge.timer) and is not a source-visible guarantee failure.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-cli",
+    "_hardening": [
+      "migrations/security.sql does not revoke CONNECT/TEMPORARY on the database from PUBLIC or set ALTER DEFAULT PRIVILEGES. Tables later created by the admin role outside migrate will not be granted to PUBLIC, because the schema-level REVOKE on public already blocks USAGE, but explicitly revoking database TEMP/CONNECT from PUBLIC would tighten the boundary.",
+      "app/cli.py purge_sessions trusts session_retention_days from config without a lower bound (config.py:31). A misconfigured zero or negative value would delete live or recently completed ledger rows (operator-only). Consider validating ge=1 in Settings.",
+      "infra/oci/templates/db-init.sh lacks the explicit empty-password check present in deploy/db-init.sh. PostgreSQL treats PASSWORD '' as NULL (login disabled), so this is fail-closed, but aligning the two scripts avoids a silently unusable role."
+    ]
+  },
+  {
+    "coverage_id": "app%2Fcli.py%23revoke-partner-key%3B%20rotate-partner-key%3B%20rotate-webhook-secret%3B%20suspend-partner::app%2Fcore%2Fauth.py%23require_session%20after%20partner%20key%20revocation::app%2Fcli.py%23partner-credential-lifecycle::DATA-ISOLATION-AND-LIFECYCLE.md%23Stale%20authorization%20and%20derived%20copy%20use",
+    "canonical_refs": {
+      "surface": "app/cli.py#revoke-partner-key; rotate-partner-key; rotate-webhook-secret; suspend-partner",
+      "boundary": "app/core/auth.py#require_session after partner key revocation",
+      "subsystem": "app/cli.py#partner-credential-lifecycle",
+      "attack_class": "DATA-ISOLATION-AND-LIFECYCLE.md#Stale authorization and derived copy use"
+    },
+    "surface": "Operator credential lifecycle commands and already-issued session tokens",
+    "boundary": "Revocation or rotation of a partner key ending authority already handed out",
+    "subsystem": "Partner credential lifecycle / Session lifecycle",
+    "attack_class": "Stale authorization and derived copy use",
+    "starting_paths": [
+      "app/cli.py",
+      "app/core/auth.py",
+      "app/services/api.py",
+      "app/core/sessions.py",
+      "app/core/webhook.py",
+      "app/models.py",
+      "docs/개발/04_외부API_설계.md"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Stale authorization and derived copy use",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Universal moves",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Validation rules",
+      "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "Revocation is decided by BE and CLI only."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "Capacity settled by the Redis and upload units."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "Webhook signing and correlation settled by peer units."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "No deployment fact decides this."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "No build input crosses this boundary."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Pure Python code."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app or local IPC."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 4,
+    "status": "covered",
+    "agent_id": "h-be-revoke",
+    "reviewed_paths": [
+      "app/cli.py",
+      "app/core/auth.py",
+      "app/core/sessions.py",
+      "app/core/webhook.py",
+      "app/models.py",
+      "app/services/api.py",
+      "docs/개발/04_외부API_설계.md"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-revoke",
+        "reviewed_paths": [
+          "app/cli.py",
+          "app/core/auth.py",
+          "app/models.py"
+        ],
+        "invariant": "revoke-partner-key and rotate-partner-key end partner API-key authority: revoke NULLs api_key_hash, prev_api_key_hash and prev_key_expires_at in one transaction; _key_matches rejects NULL hashes and requires an unexpired prev_key_expires_at for the overlap key; rotate-after-revoke copies NULL into prev so no revoked key is resurrected; consecutive rotations drop the older-than-previous key.",
+        "method": "source",
+        "result": "Holds. require_partner (app/core/auth.py:52-69) re-reads the partners row on every request (no cache), and _key_matches (auth.py:29-38) fails closed for revoked/expired keys. All partner-authenticated operations (POST /sessions incl. idempotent replay of stored token, GET /sessions/{id}, POST /trace) go through require_partner, so idempotent responses that contain session tokens cannot be replayed after revocation. Existing test tests/test_auth.py:159 exercises overlap and revoke.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-revoke",
+        "reviewed_paths": [
+          "app/core/auth.py",
+          "app/services/api.py",
+          "app/core/sessions.py",
+          "app/core/webhook.py",
+          "docs/개발/04_외부API_설계.md"
+        ],
+        "invariant": "Already-issued session tokens after partner credential changes: suspension must block opening, completion and callback delivery; revocation is specified as ending the API key only.",
+        "method": "source",
+        "result": "require_session (auth.py:72-85) does not consult partner key state, so session tokens issued before revoke-partner-key remain usable until their 900 s TTL (config session_ttl_seconds). This is the documented contract: cli.py:231 'session creation is blocked and the webhook secret is kept', and design doc line 29/34 define revoke as discarding keys while suspend refuses creation, completion and callback. The source-of-truth kill switch (suspend-partner) is enforced on every derived path: GET /session and POST /session/complete check partner.status (api.py:256,276) from a fresh DB read, webhook.deliver re-reads status and secret before every attempt (webhook.py:250,267-271), require_partner rejects non-active partners. Cancel does not check status but only moves the session to cancelled (no disclosure or delivery). rotate-webhook-secret takes effect on the next attempt because the secret is decrypted from a fresh row per attempt (tests/test_delivery.py:239,284). No stale derived copy (Redis snapshot, idempotent response, session token) grants authority beyond the documented boundary.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-revoke",
+    "_source": "post-wave critic wave 3",
+    "_hardening": [
+      "revoke-partner-key leaves outstanding session tokens (up to 15 min TTL) able to complete and trigger a signed delivery to the partner callback; this matches the documented contract (suspend-partner is the full stop), but an incident-response option to also move the partner's created/opened sessions to cancelled on revoke (UPDATE sessions SET state='cancelled' WHERE partner_id=:p AND state IN ('created','opened')) and dropping their Redis snapshots would close the window without suspending the partner.",
+      "rotate_partner_key sets prev_key_expires_at from the DB clock (func.now()+24h, app/cli.py:224) while _key_matches compares it to the API host clock (datetime.now(UTC), app/core/auth.py:36); host clock skew shifts the overlap window. Comparing in SQL or using one clock source removes the dependency.",
+      "There is no unsuspend/reactivate CLI command; reactivation would require direct SQL by an operator, which bypasses the CLI's role-limited path."
+    ]
+  },
+  {
+    "coverage_id": "app%2Fcore%2Fsecurity.py%23keyed_hash::app%2Fcore%2Fconfig.py%23Settings::app%2Fcore::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "app/core/security.py#keyed_hash",
+      "boundary": "app/core/config.py#Settings",
+      "subsystem": "app/core",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "Key, token and secret handling",
+    "boundary": "Peppered HMAC and AES-GCM sealing",
+    "subsystem": "Core security",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "app/core/security.py",
+      "app/core/config.py",
+      "app/core/auth.py",
+      "app/cli.py",
+      "app/services/api.py",
+      "app/core/errors.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-crypto",
+    "reviewed_paths": [
+      "app/cli.py",
+      "app/core/app_factory.py",
+      "app/core/auth.py",
+      "app/core/config.py",
+      "app/core/errors.py",
+      "app/core/security.py",
+      "app/core/webhook.py",
+      "app/services/api.py",
+      "infra/oci/secrets.tf",
+      "scripts/smoke.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-crypto",
+        "reviewed_paths": [
+          "app/core/security.py",
+          "app/services/api.py",
+          "app/cli.py"
+        ],
+        "invariant": "All security-critical values (session token st_ 32B, API key 32B, webhook secret 32B, session id, attempt id, 64-bit mark, AES-GCM nonce, multipart boundary) come from a CSPRNG",
+        "method": "source",
+        "result": "All generated with secrets.token_urlsafe/token_hex/token_bytes or os.urandom (api.py:166-167,280,298; cli.py:85,137,139,241; security.py:54). No random/time-based generation. Partner id is 32-bit but is a public identifier embedded in the key, not a secret.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-crypto",
+        "reviewed_paths": [
+          "app/core/security.py",
+          "app/core/auth.py",
+          "app/services/api.py"
+        ],
+        "invariant": "Credentials are stored only as peppered, purpose-separated HMAC-SHA256 and compared in constant time; format checks are fully anchored",
+        "method": "source",
+        "result": "keyed_hash(purpose,value,key)=HMAC-SHA256(key, purpose:value) with fixed colon-free purposes (partner/session/idempotency/ratelimit), so domains are separated. Partner key compared with hmac.compare_digest for current and unexpired previous key (auth.py:29-38); revoke nulls both. Session token is looked up by equality on its HMAC (auth.py:80), which leaks nothing useful. Regexes use fullmatch. Partner env and status are re-checked against the key prefix.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-crypto",
+        "reviewed_paths": [
+          "app/core/security.py",
+          "app/core/webhook.py",
+          "app/services/api.py"
+        ],
+        "invariant": "AES-256-GCM sealing uses unique nonces and purpose-bound AAD, and decryption failure never falls back to plaintext or an unsigned delivery",
+        "method": "source",
+        "result": "seal_secret uses a random 96-bit nonce and AAD webhook_secret or idem_response. open_secret raises ValueError on InvalidTag or a short blob. The webhook path turns that into SecretUnavailable/503 or delivery_unknown and never sends unsigned (webhook.py:270-275). The idempotent replay surfaces it as a 500 with a fixed body. No path continues without crypto.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-crypto",
+        "reviewed_paths": [
+          "app/core/security.py",
+          "app/core/config.py",
+          "app/core/auth.py"
+        ],
+        "invariant": "Bounded check: AAD swap, truncated or tampered blobs rejected; nonces unique; keyed_hash purposes separated; weak pepper and malformed or 16-byte SECRETS_KEY refused at load; token regexes reject trailing newline and over-length input; SecretStr masks its repr",
+        "method": "local",
+        "result": "All rejected or behaving as intended: AAD swap rejected, 4 tamper variants rejected, 1000 nonces distinct, purposes separated, short pepper/bad base64/16-byte key -> 'invalid settings: <field>' with no value echoed, regexes rejected both inputs, repr SecretStr('**********').",
+        "artifact": "agents/h-be-crypto/artifacts/check-1.txt"
+      },
+      {
+        "agent_id": "h-be-crypto",
+        "reviewed_paths": [
+          "app/core/config.py",
+          "app/core/errors.py",
+          "app/core/app_factory.py",
+          "app/cli.py",
+          "infra/oci/secrets.tf",
+          "scripts/smoke.py"
+        ],
+        "invariant": "No hardcoded secrets; secrets do not reach logs, error responses, URLs or lower-trust principals",
+        "method": "source",
+        "result": "Settings has no defaults for secrets, and env values come from Vault random_password (48 chars) or random_id (32B). Errors return fixed code and message only. Validation errors echo only safe field names. The unhandled-exception log records only the exception type. Request logs use the route template, never the path, headers or query. CLI prints issued secrets once to stdout by design, and smoke/demo use emit=False. The session token appears in a URL only as the hosted-window fragment, which the baseline accepts, and in the idempotent replay to the same partner. return_url carries session id, result and state, not the token.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-crypto",
+    "_hardening": [
+      "AES-GCM AAD (app/core/security.py:21, app/services/api.py:60) is purpose-only and not bound to the row identity (partner_id / session_id). Someone with DB write access could copy one partner's webhook_secret_enc or idem_response_enc onto another row and it would still decrypt. Bind AAD to b'webhook_secret:'+partner_id and b'idem_response:'+session_id.",
+      "There is no key id or versioning on sealed blobs or peppers (app/core/config.py:151, app/core/security.py:51-63), so SECRETS_KEY or pepper rotation means re-issuing every partner credential (as infra/oci/README.md documents). A key-id prefix would allow staged rotation.",
+      "session_pepper keys three purposes: session token hashes, idempotency request hashes and rate-limit digests (app/core/security.py:114, app/services/api.py:165). Purpose prefixes keep them domain-separated, but separate derived subkeys (HKDF) would limit the impact of reuse.",
+      "rotate-partner-key leaves the previous key valid for 24 h (app/cli.py:218-227). This is documented, and revoke-partner-key exists for leaks; operators must use revoke, not rotate, when a key is compromised.",
+      "The decoder child scrubs os.environ but /proc/self/environ still holds the original secrets, as app/core/jobs.py:44-52 itself admits. The .dockerignore excludes .env, so the gap is limited to the process environment."
+    ]
+  },
+  {
+    "coverage_id": "app%2Fcore%2Fsecurity.py%23redis_call%3B%20rate_limit%3B%20redis_client::infra%2Foci%2Ftemplates%2Fprimary.compose.yaml%23redis%20maxmemory%20noeviction::app%2Fcore%2Fsecurity.py%23Redis-backed%20quotas%20and%20session%20state::RESOURCE-EXHAUSTION-AND-AVAILABILITY.md%23Unbounded%20buffering%20and%20cardinality",
+    "canonical_refs": {
+      "surface": "app/core/security.py#redis_call; rate_limit; redis_client",
+      "boundary": "infra/oci/templates/primary.compose.yaml#redis maxmemory noeviction",
+      "subsystem": "app/core/security.py#Redis-backed quotas and session state",
+      "attack_class": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Unbounded buffering and cardinality"
+    },
+    "surface": "Shared Redis used for rate-limit counters, session snapshots and upload locks",
+    "boundary": "Shared Redis memory and connection budget against one fail-closed dependency",
+    "subsystem": "Redis-backed quotas and session state",
+    "attack_class": "Unbounded buffering and cardinality",
+    "starting_paths": [
+      "app/core/security.py",
+      "app/core/auth.py",
+      "app/core/upload.py",
+      "app/core/sessions.py",
+      "app/services/api.py",
+      "app/core/webhook.py",
+      "infra/oci/templates/primary.compose.yaml",
+      "infra/oci/templates/standby.compose.yaml",
+      "infra/oci/templates/nginx.conf",
+      "compose.yaml"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Unbounded buffering and cardinality",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Quota-accounting scope and reset gaps",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Retry storm and fail-open amplification",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Detached work after cancellation",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Universal moves",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Decompression and representation amplification",
+        "reason": "Image decode amplification is settled by the upload unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Worker, pool, and priority starvation",
+        "reason": "UploadSlot starvation is already a candidate from the upload unit."
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "Auth and forwarded-header trust settled by peer units."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "No browser-side behaviour."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "Snapshot lifecycle settled by peer units; capacity only here."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "Webhook correlation settled by peer units."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "Redis reachability settled by the cloud unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "No build input crosses this boundary."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app or local IPC."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 2,
+    "status": "covered",
+    "agent_id": "h-be-redis",
+    "reviewed_paths": [
+      "app/core/app_factory.py",
+      "app/core/auth.py",
+      "app/core/config.py",
+      "app/core/security.py",
+      "app/core/sessions.py",
+      "app/core/upload.py",
+      "app/services/api.py",
+      "compose.yaml",
+      "infra/oci/templates/primary.compose.yaml",
+      "infra/oci/templates/standby.compose.yaml"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-redis",
+        "reviewed_paths": [
+          "app/core/security.py",
+          "app/core/auth.py",
+          "app/services/api.py"
+        ],
+        "invariant": "Rate-limit counter keyspace is bounded in cardinality and value size and auto-expires, so no attacker-influenced free-text dimension or TTL-less key accumulates in shared Redis.",
+        "method": "source",
+        "result": "rate_limit() builds key rl:{bucket}:{keyed_hash(subject)[:32]} and runs INCR then EXPIRE(window,nx) inside a redis-py pipeline (transaction/MULTI-EXEC), so every created counter receives a TTL atomically; values are integers (no value growth). Every call site uses a server-generated or trusted dimension as subject, never free attacker text: auth/session_auth use client_ip (request.client.host behind the fixed trusted proxy); sessions/complete_partner/trace use partner.id; complete_session uses s.id. A single source IP contributes O(1) keys per window (fixed window reuses the same key), and windows are 60-900s. Cardinality is therefore bounded by real distinct principals/IPs and keys drain within one window; no unbounded buffering or TTL-less residue.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-redis",
+        "reviewed_paths": [
+          "app/core/sessions.py",
+          "app/services/api.py",
+          "app/core/config.py"
+        ],
+        "invariant": "Redis session snapshots are size-bounded, per-principal count-bounded, TTL-expiring, and dropped on every terminal transition, so no principal accumulates snapshot memory without bound.",
+        "method": "source",
+        "result": "put_snapshot() writes SET sess:<id> with ex=session_ttl_seconds (default 900) and nx=True; snapshot size is capped by SessionIn (<=60 children, name<=32, id<=64, class_name<=64 => ~8KB) and by the 16KiB JSON body cap, giving no decompression/amplification (body-to-snapshot ratio ~1). A snapshot is only written after the per-partner pg_advisory_xact_lock active-session count check rejects creation at MAX_ACTIVE_SESSIONS=200 (active = created/opened/processing AND expires_at>now). drop_snapshot runs on every terminal/converge path (expire_if_due, _deliver_and_record, _reopen, cancel, get_session failure). Because snapshot TTL and the DB expires_at are both anchored to create+ttl, a session that leaves the active-count set has either gone terminal (snapshot dropped) or wall-clock-expired (snapshot TTL ~elapsed); cycling to create a new session requires the prior one to be non-counting, so per-partner live snapshots stay <=~200 (~1.6MB). No single-partner unbounded accumulation; global bound is (partner count x ~1.6MB), partner count being operator-controlled.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-redis",
+        "reviewed_paths": [
+          "app/core/upload.py",
+          "app/services/api.py"
+        ],
+        "invariant": "Redis upload/session locks are TTL-bounded and one-per-principal, with explicit release, so concurrent completes/traces cannot accumulate lock keys.",
+        "method": "source",
+        "result": "UploadSlot uses redis-py lock(name, timeout=SESSION_LOCK_SECONDS=90, blocking=False, thread_local=False) keyed upload-session:<session_id> for complete and upload-session:trace-<partner_id> for trace. Acquisition is non-blocking (immediate Busy/503 on contention), release happens in __aexit__ via token-compared delete, and any un-released lock auto-expires at 90s. Keys are one per live session or per partner trace, not attacker-multipliable, and TTL-bounded. A process-local BoundedSemaphore(MAX_UPLOADS=4) additionally caps concurrent holders per process.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-redis",
+        "reviewed_paths": [
+          "app/core/security.py",
+          "app/core/app_factory.py",
+          "infra/oci/templates/primary.compose.yaml",
+          "infra/oci/templates/standby.compose.yaml",
+          "compose.yaml"
+        ],
+        "invariant": "Fail-closed Redis dependency does not create a permanent/unrecoverable shared-availability trap and liveness probing survives Redis pressure.",
+        "method": "source",
+        "result": "redis_call() converts any RedisError (including OOM under noeviction) to Busy()/503 (fail-closed), and rate_limit sits on the pre-auth path, so a full Redis would 503 the whole multi-tenant API. However recovery is automatic: every key class carries a TTL (rate-limit windows 60-900s; snapshots <=900s; locks 90s) so a saturated noeviction Redis self-drains within <=15 min once write load subsides, with no manual flush required. GET /health (app_factory create_app) touches no Redis, so liveness/readiness probes stay green through Redis write-pressure. primary and standby OCI templates both pin maxmemory 512mb / maxmemory-policy noeviction consistently; reaching 512MB requires roughly hundreds of partners simultaneously near the 200-session cap (operator-driven onboarding, not low-cost attacker input), which fails the candidate gate for an attacker-reachable unbounded path.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-redis",
+    "_source": "post-wave critic wave 1",
+    "_hardening": [
+      "infra/oci/templates/primary.compose.yaml:29 and standby.compose.yaml:24 set Redis maxmemory 512mb with maxmemory-policy noeviction while rate_limit (app/core/security.py:112) is on the pre-auth path and fail-closed (redis_call->Busy). Aggregate snapshot memory scales with operator-onboarded partner count (each up to MAX_ACTIVE_SESSIONS=200 x ~8KB), so large partner fan-out could approach the 512MB budget and 503 the entire multi-tenant API until TTLs drain. Capacity-plan the budget, or isolate rate-limit counters from snapshots (separate logical DB / per-prefix memory monitoring), so one key class cannot starve auth.",
+      "compose.yaml:30 (legacy/demo) runs redis with --save '' --appendonly no but sets no --maxmemory or --maxmemory-policy and no restart policy on the redis service, so under memory pressure it is OOM-killed by the 1g container mem_limit rather than failing closed like production; the two deployments have divergent Redis failure modes.",
+      "app/core/security.py:70-71 redis_client() uses redis.Redis.from_url with only socket_timeout=2 and no explicit connection-pool max_connections; concurrency is bounded in practice by the single uvicorn worker plus the default threadpool and MAX_UPLOADS=4, but an explicit max_connections cap would harden the Redis connection budget named in this boundary."
+    ]
+  },
+  {
+    "coverage_id": "app%2Fcore%2Fupload.py%23receive_upload::app%2Fcore%2Fjobs.py%23_run::photoguard%2Fimage.py::ATTACK-CLASSES.md%23Resource%20and%20file%20handling",
+    "canonical_refs": {
+      "surface": "app/core/upload.py#receive_upload",
+      "boundary": "app/core/jobs.py#_run",
+      "subsystem": "photoguard/image.py",
+      "attack_class": "ATTACK-CLASSES.md#Resource and file handling"
+    },
+    "surface": "Multipart image upload (complete and trace)",
+    "boundary": "Isolated decode subprocess and image limits",
+    "subsystem": "Image pipeline",
+    "attack_class": "Resource and file handling",
+    "starting_paths": [
+      "app/core/upload.py",
+      "app/core/jobs.py",
+      "photoguard/image.py",
+      "photoguard/invisible.py",
+      "app/core/app_factory.py",
+      "deploy/nginx.conf",
+      "infra/oci/templates/nginx.conf"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Resource and file handling",
+    "selected_companion_blocks": [
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Decompression and representation amplification",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Worker, pool, and priority starvation",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Pre-authentication work imbalance",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Universal moves",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "h-be-upload",
+    "reviewed_paths": [
+      "app/core/app_factory.py",
+      "app/core/auth.py",
+      "app/core/jobs.py",
+      "app/core/upload.py",
+      "app/services/api.py",
+      "deploy/nginx.conf",
+      "infra/oci/templates/api.compose.yaml",
+      "infra/oci/templates/nginx.conf",
+      "photoguard/image.py",
+      "photoguard/invisible.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-upload",
+        "reviewed_paths": [
+          "photoguard/image.py",
+          "photoguard/invisible.py",
+          "app/core/jobs.py"
+        ],
+        "invariant": "Decoded image work is bounded after every expansion stage (pixel count, frames, memory, CPU) and a decoder failure cannot affect the parent process",
+        "method": "source",
+        "result": "Signature+declared MIME allowlist (JPEG/PNG only, formats= pinned), header-size check width*height<=25MP before im.load(), n_frames==1, DecompressionBombWarning promoted to error, spawn child with scrubbed env, RLIMIT_AS 1GiB, 10s poll timeout then kill+join before slot release, result read with recv_bytes(16MiB) and parsed as fixed structs (no pickle of child output). Worst-case 25MP RGBA decode plus copies stays well under 1GiB; PNG text chunk decompression is capped by Pillow defaults; extract_search loops are fixed GRID*GRID and BITS and bounded by the 10s kill. No amplification path escapes the child.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-upload",
+        "reviewed_paths": [
+          "app/core/upload.py",
+          "app/core/app_factory.py",
+          "app/core/auth.py"
+        ],
+        "invariant": "Multipart body is parsed only after authentication and under byte/part/file limits, in memory only, with no temp-file or filename-derived path",
+        "method": "source",
+        "result": "Auth dependencies (require_session/require_partner, each IP rate-limited) run before request.form(); SecurityMiddleware caps actual received bytes (16KiB, 11MiB only for multipart on complete/trace); form(max_files=1, max_fields=10, max_part_size=4096); spool_max_size 11MiB > body cap so no disk spool; filename/extension never used; 30s total receive deadline. No path traversal, temp file, archive or deserialization sink in this unit. Pre-auth work is limited to header parsing.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-upload",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "deploy/nginx.conf",
+          "infra/oci/templates/nginx.conf",
+          "infra/oci/templates/api.compose.yaml"
+        ],
+        "invariant": "One tenant cannot occupy the shared per-process upload/normalize pool so that other tenants' session completions are refused",
+        "method": "local",
+        "result": "UploadSlot takes a process-global BoundedSemaphore(4) before the body is read and holds it for the whole slow body receive (up to 30s), normalization and webhook delivery; the only per-principal bound is one slot per session (Redis lock). A partner owns all of its session tokens, so 4 stalled uploads from one tenant left 0 free slots and a different tenant's well-formed complete got 503 BUSY. nginx proxy_request_buffering off streams the slow body to the app; limit_conn upload 4 per IP equals the pool size; uvicorn runs a single worker.",
+        "artifact": "agents/h-be-upload/artifacts/check-1.txt"
+      }
+    ],
+    "result_fingerprints": [
+      "app/core/upload.py:UploadSlot:process-global-upload-slots-no-tenant-share"
+    ],
+    "unresolved": [],
+    "_hunter": "h-be-upload",
+    "_hardening": [
+      "Both nginx configs raise client_max_body_size to 11m only for location = /api/v1/session/complete. /api/v1/trace falls under the 16k default, so legitimate trace uploads above 16 KiB get a 413 at the edge (app_factory UPLOAD_PATHS includes /trace). This is a functional mismatch, not a security issue.",
+      "jobs._run: after receiver.poll() returns, recv_bytes has no deadline. A compromised child that writes a partial frame could block the parent thread and a job slot. This is reachable only after decoder compromise inside the RLIMIT_AS/env-scrubbed child.",
+      "A completed upload keeps its global upload slot through webhook delivery to the partner's callback, and test-env callbacks are unrestricted. A slow attacker-owned receiver therefore lengthens slot hold time beyond 30s (same root cause as the reported candidate)."
+    ]
+  },
+  {
+    "coverage_id": "app%2Fcore%2Fwebhook.py%23deliver::app%2Fcore%2Fwebhook.py%23parse_url::app%2Fcore%2Fwebhook.py::ATTACK-CLASSES.md%23Feature%20abuse%20and%20data%20leakage",
+    "canonical_refs": {
+      "surface": "app/core/webhook.py#deliver",
+      "boundary": "app/core/webhook.py#parse_url",
+      "subsystem": "app/core/webhook.py",
+      "attack_class": "ATTACK-CLASSES.md#Feature abuse and data leakage"
+    },
+    "surface": "Outbound partner webhook",
+    "boundary": "Callback URL validation and address pinning",
+    "subsystem": "Webhook delivery",
+    "attack_class": "Feature abuse and data leakage",
+    "starting_paths": [
+      "app/core/webhook.py",
+      "app/services/api.py",
+      "app/cli.py",
+      "infra/oci/network.tf"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Feature abuse and data leakage",
+    "selected_companion_blocks": [
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Callback and reply-correlation confusion",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Envelope and payload identity mismatch",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Universal moves",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Validation rules",
+      "CLOUD-AND-DEPLOYMENT.md#Metadata and internal-service reachability",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Universal moves",
+      "CLOUD-AND-DEPLOYMENT.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "h-be-webhook",
+    "reviewed_paths": [
+      "app/cli.py",
+      "app/core/auth.py",
+      "app/core/config.py",
+      "app/core/webhook.py",
+      "app/services/api.py",
+      "compose.yaml",
+      "docs/개발/04_외부API_설계.md",
+      "docs/개발/리뷰로그.md",
+      "infra/oci/compute.tf",
+      "infra/oci/network.tf",
+      "infra/oci/templates/api.compose.yaml"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-webhook",
+        "reviewed_paths": [
+          "app/core/webhook.py"
+        ],
+        "invariant": "Live callbacks: only https:443, all A/AAAA results public (incl. IPv4-mapped), connect to the checked IP with SNI/cert verification on the original hostname, no redirects, no proxy env, same pinned IP on retry, partner re-read before every attempt.",
+        "method": "source",
+        "result": "Holds. parse_url rejects userinfo/fragment/non-printable/non-443 for live; resolve() requires every address to pass _is_public; _PinnedConnection connects to the checked IP and wraps TLS with server_hostname=host under create_default_context; http.client does not follow redirects (3xx -> delivery_unknown); the retry loop reuses ip; _fresh_partner re-reads status and secret before each attempt. No live-path bypass found (NAT64/6to4 forms are not routable on the IPv4-only VCN).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-webhook",
+        "reviewed_paths": [
+          "app/core/webhook.py",
+          "app/cli.py",
+          "app/core/config.py",
+          "app/core/auth.py",
+          "docs/개발/리뷰로그.md",
+          "docs/개발/04_외부API_설계.md"
+        ],
+        "invariant": "Test-env callbacks in a production deployment are gated by the agreed control (R9: flag default OFF that blocks even existing test partners; when enabled, destinations narrowed to an internal receiver and re-checked at send time).",
+        "method": "source",
+        "result": "Fails. No such flag or destination allowlist exists in Settings, cli.create_partner/set_partner_urls, auth.require_partner, or webhook.deliver. For env=test, parse_url allows http and any port and resolve() performs no address check, so delivery goes to whatever the partner's DNS name resolves to at send time (loopback, VCN 10.42.0.0/16, link-local). Test and live partners share one deployment and API (auth only checks that the key prefix matches partner.env).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-webhook",
+        "reviewed_paths": [
+          "app/core/webhook.py",
+          "app/services/api.py",
+          "app/cli.py"
+        ],
+        "invariant": "A test partner must not be able to make the gateway POST to internal addresses and learn reachability from the partner-visible session status.",
+        "method": "local",
+        "result": "Sandbox: parse_url accepts http://169.254.169.254/..., http://localhost:6379/, http://10.42.20.11:5432/x for env=test; resolve('localhost', env=test) returns ::1 while live raises CallbackBlocked. A test partner registered with a loopback 'internal service' callback caused the gateway to POST 2794 bytes to /internal/admin; partner GET /api/v1/sessions/{id} returned failed/CALLBACK_REJECTED (internal 404) versus delivery_unknown/CALLBACK_UNREACHABLE for a closed port, i.e. a reachability/status-class oracle.",
+        "artifact": "agents/h-be-webhook/artifacts/check-1.txt"
+      },
+      {
+        "agent_id": "h-be-webhook",
+        "reviewed_paths": [
+          "infra/oci/network.tf",
+          "infra/oci/compute.tf",
+          "compose.yaml",
+          "infra/oci/templates/api.compose.yaml"
+        ],
+        "invariant": "Deployed network bounds what an unrestricted test callback can reach (metadata, data tier).",
+        "method": "source",
+        "result": "Partially bounded. compute.tf sets are_legacy_imds_endpoints_disabled=true, so IMDSv2 needs an 'Authorization: Bearer Oracle' header the webhook cannot send. The app NSG allows egress to 169.254.0.0/16 on all protocols and 80/443 to 0.0.0.0/0; data NSG ingress is only 5432/6379 from app (non-HTTP services; Redis 7 drops HTTP-looking input). Container loopback (uvicorn), host-local services, and other compose projects on the joinable be_edge network (compose mode) remain reachable. Which deployment is live and whether test partners are provisioned on it is not source-visible.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "app/core/webhook.py:test-env-callback-no-destination-control"
+    ],
+    "unresolved": [],
+    "_hunter": "h-be-webhook",
+    "_hardening": [
+      "sdk/python/photoguard_partner.py:126 (also docs/examples/receiver_example.py:38, scripts/demo_host.py:143): str.isdigit() accepts Unicode digits such as superscripts, and very long digit strings exceed Python's int max-str-digits, so int(ts) raises ValueError outside the try block and the receiver returns 500 instead of a clean 400; validate with a regex [0-9]{1,12} before int(). No verification bypass results.",
+      "app/core/webhook.py:_is_public relies on ipaddress.is_global; explicitly reject NAT64 (64:ff9b::/96) and 6to4 (2002::/16) embedded private IPv4 in case IPv6 egress is ever enabled.",
+      "infra/oci/network.tf:150 permits all-protocol egress to 169.254.0.0/16; narrowing it to the specific DNS/NTP/IMDS addresses and ports reduces SSRF blast radius."
+    ]
+  },
+  {
+    "coverage_id": "app%2Fservices%2Fapi.py%23GET%20%2Fapi%2Fv1%2Fsession%3B%20POST%20%2Fapi%2Fv1%2Fsession%2Fcomplete%3B%20POST%20%2Fapi%2Fv1%2Fsession%2Fcancel::app%2Fcore%2Fauth.py%23require_session::app%2Fservices%2Fapi.py%23browser_router::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "app/services/api.py#GET /api/v1/session; POST /api/v1/session/complete; POST /api/v1/session/cancel",
+      "boundary": "app/core/auth.py#require_session",
+      "subsystem": "app/services/api.py#browser_router",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Browser session routes",
+    "boundary": "Session token and Origin check",
+    "subsystem": "Browser API",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "app/services/api.py",
+      "app/core/auth.py",
+      "app/core/security.py",
+      "app/core/sessions.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Ordinary CSRF",
+      "WEB-PROTOCOL-AND-AUTH.md#Session fixation and invalidation",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-browser",
+    "reviewed_paths": [
+      "app/core/app_factory.py",
+      "app/core/auth.py",
+      "app/core/security.py",
+      "app/core/sessions.py",
+      "app/services/api.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-browser",
+        "reviewed_paths": [
+          "app/core/auth.py",
+          "app/core/app_factory.py",
+          "app/services/api.py"
+        ],
+        "invariant": "Every browser route requires exactly one session-token dependency, scoped to the single session row selected by HMAC(token); no body field selects a different session or partner.",
+        "method": "source",
+        "result": "require_session (app/core/auth.py:72-85) enforces the fixed st_<43> format, looks up by token_hash only, and returns that Session; all three browser handlers act only on s.id/s.partner_id from that row. assert_guarded (app/core/app_factory.py) refuses startup unless every non-exempt route has exactly one auth callable; CompleteIn has extra=forbid and contains no session/partner selector. Bearer keys and session tokens use disjoint regexes so cross-use is 401.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-browser",
+        "reviewed_paths": [
+          "app/core/security.py",
+          "app/services/api.py"
+        ],
+        "invariant": "State-changing browser routes reject cross-site requests (Origin/Referer exact match), and no ambient credential exists that would make CSRF meaningful.",
+        "method": "source",
+        "result": "browser_router carries Depends(check_origin) (app/services/api.py:50), which create_app preserves via route.dependencies; check_origin rejects missing, 'null' and unlisted origins for POST/PUT/PATCH/DELETE (app/core/security.py:97-103). The credential is a custom X-Session-Token header (non-ambient, no cookie, no CORS middleware), so ordinary CSRF does not apply; GET /session is read-only and also header-gated. Existing test tests/test_auth.py:203-213 covers rejection paths.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-browser",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "app/core/sessions.py",
+          "app/core/auth.py"
+        ],
+        "invariant": "A session token loses its data-read and mutation authority once the session is terminal, expired, processing, or the partner is suspended (invalidation).",
+        "method": "local",
+        "result": "Source: expire_if_due converges created/opened past expires_at to expired and stale processing to delivery_unknown at auth time; get_session/complete check processing, TERMINAL_STATES and partner.status before returning children or preempting; cancel only moves created/opened with expiry condition. Local: after a delivered completion, replayed cancel returned 409, replayed complete 410 SESSION_CLOSED, GET /session 410 without children; a processing session's GET returned 409 without children and cancel 409; a sibling session of the same partner stayed 'opened'.",
+        "artifact": "agents/h-be-browser/artifacts/check-1.txt"
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-browser",
+    "_hardening": [
+      "POST /session/cancel does not check partner.status, so a suspended partner's open session can still be moved to cancelled and receive a return_url; harmless (no delivery, no data) but inconsistent with get_session/complete, which return SESSION_CLOSED for suspended partners.",
+      "A session that converges to delivery_unknown via processing_deadline while the original request is still running may still have its webhook sent; the ledger correctly reports delivery_unknown, but documenting this window for partners (dedupe on delivery_id) avoids confusion."
+    ]
+  },
+  {
+    "coverage_id": "app%2Fservices%2Fapi.py%23POST%20%2Fapi%2Fv1%2Fsession%2Fcomplete::app%2Fservices%2Fapi.py%23check_rules::app%2Fcore%2Fsessions.py::ATTACK-CLASSES.md%23Business%20logic",
+    "canonical_refs": {
+      "surface": "app/services/api.py#POST /api/v1/session/complete",
+      "boundary": "app/services/api.py#check_rules",
+      "subsystem": "app/core/sessions.py",
+      "attack_class": "ATTACK-CLASSES.md#Business logic"
+    },
+    "surface": "Session complete exposure decision",
+    "boundary": "Server-side exposure rules and session state machine",
+    "subsystem": "Session lifecycle",
+    "attack_class": "Business logic",
+    "starting_paths": [
+      "app/services/api.py",
+      "app/core/sessions.py",
+      "app/core/security.py",
+      "app/core/upload.py",
+      "app/models.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Business logic",
+    "selected_companion_blocks": [
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Duplicate delivery and idempotency gaps",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Universal moves",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Validation rules",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Stale authorization and derived copy use",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Universal moves",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-browser",
+    "reviewed_paths": [
+      "app/core/sessions.py",
+      "app/core/upload.py",
+      "app/models.py",
+      "app/services/api.py",
+      "docs/개발/04_외부API_설계.md"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-browser",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "app/core/upload.py",
+          "docs/개발/04_외부API_설계.md"
+        ],
+        "invariant": "A non-consenting child can never be delivered in group mode; exposed ids must be a duplicate-free subset of the frozen Redis snapshot, mode must be allowed, individual mode exactly one child (consent-independent per design doc §5).",
+        "method": "local",
+        "result": "check_rules (app/services/api.py:123-135) validates against the server-side snapshot read after preemption, not client data; CompleteIn uses extra=forbid and strict Json[list[str]]; _receive_form rejects duplicate fields. Local: group with 'unknown' or mixed denied child -> 422 CONSENT_REQUIRED; JSON [1] (int coercion), object instead of array, and duplicate exposed_child_ids form field -> 422 INVALID_INPUT; trailing-whitespace id, duplicate id, individual with 2 ids -> 422 INVALID_EXPOSURE; session reverted to 'opened' after each rejection. Individual-mode consent independence is the documented rule (docs/개발/04_외부API_설계.md:87), not a bypass.",
+        "artifact": "agents/h-be-browser/artifacts/check-1.txt"
+      },
+      {
+        "agent_id": "h-be-browser",
+        "reviewed_paths": [
+          "app/core/sessions.py",
+          "app/services/api.py",
+          "app/models.py"
+        ],
+        "invariant": "Session state machine: only one completion per session, no skip (created->processing), no replay after terminal, late/stale attempts cannot overwrite results, pre-send transitions fail after expiry.",
+        "method": "source",
+        "result": "move() issues conditional UPDATE ... WHERE state IN expected [AND attempt_id] [AND expires_at > clock_timestamp()] and requires rowcount==1 (app/core/sessions.py:32-50). complete requires state 'opened' and preempts opened->processing with a fresh attempt_id; post-send record is owner-conditioned; _reopen falls back to expired; stale processing converges to terminal delivery_unknown (not reopened, so no second delivery). delivery_id=session_id gives receivers a stable dedupe key. Per-process job/upload slots are non-blocking so processing cannot silently exceed the 90s deadline from queueing. Existing tests cover concurrent complete and late attempts.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-browser",
+        "reviewed_paths": [
+          "app/core/sessions.py",
+          "app/services/api.py"
+        ],
+        "invariant": "Derived copy (Redis snapshot) cannot carry stale or other-session authority into a completion.",
+        "method": "source",
+        "result": "Snapshot key sess:<random s_ id> written once with SET NX at creation, no update API exists (so no consent-withdrawal path to go stale within this BE), dropped on every terminal transition; TTL bounded by session TTL. Partner suspension is re-checked in complete and again inside webhook.deliver before send.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-browser",
+    "_hardening": [
+      "POST /session/cancel does not check partner.status, so a suspended partner's open session can still be moved to cancelled and receive a return_url; harmless (no delivery, no data) but inconsistent with get_session/complete, which return SESSION_CLOSED for suspended partners.",
+      "A session that converges to delivery_unknown via processing_deadline while the original request is still running may still have its webhook sent; the ledger correctly reports delivery_unknown, but documenting this window for partners (dedupe on delivery_id) avoids confusion."
+    ]
+  },
+  {
+    "coverage_id": "app%2Fservices%2Fapi.py%23POST%20%2Fapi%2Fv1%2Fsessions%3B%20GET%20%2Fapi%2Fv1%2Fsessions%2F%7Bsession_id%7D::app%2Fcore%2Fauth.py%23require_partner::app%2Fservices%2Fapi.py%23partner_router::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "app/services/api.py#POST /api/v1/sessions; GET /api/v1/sessions/{session_id}",
+      "boundary": "app/core/auth.py#require_partner",
+      "subsystem": "app/services/api.py#partner_router",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "Partner API session create/status",
+    "boundary": "Partner bearer key and partner_id scope",
+    "subsystem": "Partner API",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "app/services/api.py",
+      "app/core/auth.py",
+      "app/core/security.py",
+      "app/core/sessions.py",
+      "app/models.py",
+      "migrations/security.sql"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#API-key scope and resource binding",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Missing tenant or owner enforcement",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Universal moves",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-partner",
+    "reviewed_paths": [
+      "app/core/auth.py",
+      "app/core/security.py",
+      "app/core/sessions.py",
+      "app/models.py",
+      "app/services/api.py",
+      "migrations/security.sql"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-partner",
+        "reviewed_paths": [
+          "app/core/auth.py",
+          "app/core/security.py",
+          "app/models.py"
+        ],
+        "invariant": "A partner bearer key authenticates only the partner_id embedded in it, only in its registered env, only while active, and only with the current or unexpired previous key hash",
+        "method": "source",
+        "result": "require_partner (app/core/auth.py:52-69) fullmatches pk_(test|live)_(cp_<8hex>)_<43>, looks up Partner by the embedded id, requires partner.env == key env, status active, and HMAC compare against api_key_hash or prev_api_key_hash with prev_key_expires_at > now (auth.py:29-38); revoke nulls both hashes. A key cannot select another partner because the full key string (including id) is in the peppered HMAC input (security.py:172-173). Session tokens fail the pk_ regex. IP allowlist trust is peer-owned (proxy chain unit).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-partner",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "app/core/sessions.py",
+          "app/models.py",
+          "migrations/security.sql"
+        ],
+        "invariant": "POST /sessions and GET /sessions/{id} read and write only rows of the authenticated partner; idempotency replay cannot return another tenant's session token",
+        "method": "source",
+        "result": "create_session binds partner_id=partner.id from the auth dependency (api.py:188-193); SessionIn has extra=forbid so no body field supplies partner identity. _idempotent_replay filters partner_id AND idempotency_key (api.py:209-213), uniqueness is (partner_id, idempotency_key) (models.py:51), request_hash compared, terminal/expired rejected. session_status filters Session.id AND partner_id with identical 404 for foreign sessions (api.py:224-226). Active-session cap counts per partner. No RLS exists (migrations/security.sql grants table-level only) but every partner-route query carries the partner_id predicate. assert_guarded (app_factory.py:148-160) requires exactly one auth dependency per route.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-partner",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "app/core/auth.py"
+        ],
+        "invariant": "Cross-tenant attempts on the partner session routes are rejected at runtime",
+        "method": "local",
+        "result": "Two dummy partners in the sandbox: same Idempotency-Key k1 from A and B produced distinct session ids/tokens; B GET A's session -> 404; key with A's partner_id and B's secret suffix -> 401; test key relabelled pk_live_ -> 401; session token used as bearer -> 401.",
+        "artifact": "agents/h-be-partner/artifacts/check-1.txt"
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-partner",
+    "_hardening": [
+      "Tenant isolation on sessions is app-level only (WHERE partner_id in every partner query); migrations/security.sql grants svc_api table-wide SELECT/UPDATE on sessions with no row-level security, so a future query that omits the predicate would not be caught by the database.",
+      "POST /trace has no minimum agreement threshold before reporting a match (api.py:363-373); matches are limited to the caller's own sessions with 64-bit tokens, so this is not a cross-tenant issue, but a floor on confidence would reduce false attribution among a partner's own sessions."
+    ]
+  },
+  {
+    "coverage_id": "app%2Fservices%2Fapi.py%23POST%20%2Fapi%2Fv1%2Ftrace::app%2Fcore%2Fsessions.py%23find_by_marks::photoguard%2Finvisible.py::ATTACK-CLASSES.md%23Feature%20abuse%20and%20data%20leakage",
+    "canonical_refs": {
+      "surface": "app/services/api.py#POST /api/v1/trace",
+      "boundary": "app/core/sessions.py#find_by_marks",
+      "subsystem": "photoguard/invisible.py",
+      "attack_class": "ATTACK-CLASSES.md#Feature abuse and data leakage"
+    },
+    "surface": "Partner trace endpoint",
+    "boundary": "Trace results limited to caller partner sessions",
+    "subsystem": "Trace",
+    "attack_class": "Feature abuse and data leakage",
+    "starting_paths": [
+      "app/services/api.py",
+      "app/core/sessions.py",
+      "app/core/jobs.py",
+      "photoguard/invisible.py",
+      "photoguard/image.py",
+      "app/cli.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Feature abuse and data leakage",
+    "selected_companion_blocks": [
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Enumeration and aggregate oracles",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Universal moves",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-partner",
+    "reviewed_paths": [
+      "app/core/jobs.py",
+      "app/core/sessions.py",
+      "app/services/api.py",
+      "photoguard/invisible.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-partner",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "app/core/sessions.py",
+          "app/core/jobs.py",
+          "photoguard/invisible.py"
+        ],
+        "invariant": "Trace results, size candidates and not-found responses disclose only the calling partner's sessions",
+        "method": "source",
+        "result": "trace (api.py:352-373) uses partner.id for rate limit, upload slot, recent_sizes and find_by_marks; both queries filter Session.partner_id == partner_id (sessions.py:74-95). Extraction returns at most ~64 rotated candidates per size (invisible.py:143-158, up to 16 partner-owned sizes), so a random 64-bit collision with any row is negligible and in any case restricted to the caller's rows. A foreign partner's photo yields the same fixed {found:false} body as an unmarked photo, so there is no cross-tenant existence oracle. Response fields (state, mode, exposed_count, confidence, completed_at) contain no child identities. The operator CLI trace (app/cli.py:185-211) is unscoped by design but requires operator DB credentials.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-partner",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "app/core/sessions.py"
+        ],
+        "invariant": "A partner cannot trace a photo delivered to another partner",
+        "method": "local",
+        "result": "Partner A and B each completed one delivered session in the sandbox; tracing A's delivered photo (original and q80 re-save) with B's key returned 200 {found:false}; with A's key it returned found:true and A's session id.",
+        "artifact": "agents/h-be-partner/artifacts/check-1.txt"
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-partner",
+    "_hardening": [
+      "Tenant isolation on sessions is app-level only (WHERE partner_id in every partner query); migrations/security.sql grants svc_api table-wide SELECT/UPDATE on sessions with no row-level security, so a future query that omits the predicate would not be caught by the database.",
+      "POST /trace has no minimum agreement threshold before reporting a match (api.py:363-373); matches are limited to the caller's own sessions with 64-bit tokens, so this is not a cross-tenant issue, but a floor on confidence would reduce false attribution among a partner's own sessions."
+    ]
+  },
+  {
+    "coverage_id": "compose.yaml%23networks.edge%20be_edge::compose.yaml%23services.api%20--forwarded-allow-ips%20172.30.250.10::compose.yaml%23edge-network::CLOUD-AND-DEPLOYMENT.md%23Trusted-proxy%20and%20mesh%20identity%20bypass",
+    "canonical_refs": {
+      "surface": "compose.yaml#networks.edge be_edge",
+      "boundary": "compose.yaml#services.api --forwarded-allow-ips 172.30.250.10",
+      "subsystem": "compose.yaml#edge-network",
+      "attack_class": "CLOUD-AND-DEPLOYMENT.md#Trusted-proxy and mesh identity bypass"
+    },
+    "surface": "compose be_edge network and uvicorn trusted-proxy address",
+    "boundary": "Static trusted proxy IP on an externally joinable network",
+    "subsystem": "Local/legacy compose deployment networking",
+    "attack_class": "Trusted-proxy and mesh identity bypass",
+    "starting_paths": [
+      "compose.yaml",
+      "app/core/security.py",
+      "app/core/auth.py",
+      "deploy/Caddyfile",
+      "deploy/nginx.conf"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "CLOUD-AND-DEPLOYMENT.md#Trusted-proxy and mesh identity bypass",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Universal moves",
+      "CLOUD-AND-DEPLOYMENT.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "nginx real_ip subnet trust is owned by the edge unit (candidate edge/compose-nginx-realip-trusts-be_edge-subnet); this unit covers only uvicorn's trusted-proxy address and api exposure on be_edge."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app or local IPC."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 2,
+    "status": "candidate",
+    "agent_id": "h-be-proxy2",
+    "reviewed_paths": [
+      "app/core/app_factory.py",
+      "app/core/auth.py",
+      "app/core/security.py",
+      "compose.yaml",
+      "deploy/Caddyfile",
+      "deploy/nginx.conf"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-proxy2",
+        "reviewed_paths": [
+          "compose.yaml",
+          "app/core/security.py"
+        ],
+        "invariant": "uvicorn reflects X-Forwarded-For only from the dedicated proxy, so a non-proxy peer cannot forge the client IP the app uses",
+        "method": "source",
+        "result": "compose.yaml:44-45 runs uvicorn with `--proxy-headers --forwarded-allow-ips 172.30.250.10`; app/core/security.py:106-109 client_ip() returns only request.client.host and reads no request header directly. uvicorn trusts X-Forwarded-For solely when the TCP peer presents source IP 172.30.250.10 (nginx static IP). For any peer whose source address is not 172.30.250.10 the forwarded header is ignored and client_ip is the real peer address, so a non-.10 peer cannot forge client_ip. Trust is bound to an IP address, not to a cryptographic or namespace-level proxy identity.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-proxy2",
+        "reviewed_paths": [
+          "compose.yaml",
+          "deploy/nginx.conf",
+          "deploy/Caddyfile",
+          "app/core/app_factory.py"
+        ],
+        "invariant": "the api service is reachable only through the trusted proxy (direct app access is blocked), which the design review states is a precondition for IP-based controls to be meaningful",
+        "method": "source",
+        "result": "compose.yaml:42 attaches api to the `edge` network and :44 binds uvicorn to 0.0.0.0:8000 with no host port published for 8000. The `edge` network (compose.yaml:92-95) is `name: be_edge` on subnet 172.30.250.0/24, and its own comment (:90-91) invites other compose projects to join it with `networks: {be_edge: {external: true}}` and notes a bridge network is joinable without the attachable option. Therefore a co-tenant container on be_edge can connect directly to api:8000, bypassing nginx (deploy/nginx.conf ingress rate-limit limit_req 30r/s, body caps, method/path filtering, Host rewrite). The app duplicates the body cap and per-IP rate-limit (app/core/app_factory.py:36-135 SecurityMiddleware; app/core/security.py:112-127), so app-layer defenses still apply to a direct caller; nginx-only ingress controls do not. By contrast infra/oci/templates/api.compose.yaml defines a private, non-named, non-external edge network, so this externally-joinable exposure is specific to the legacy/compose.yaml mode.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-proxy2",
+        "reviewed_paths": [
+          "app/core/auth.py",
+          "app/core/security.py"
+        ],
+        "invariant": "a forged X-Forwarded-For cannot change the per-IP rate-limit key or satisfy a partner IP allowlist",
+        "method": "source",
+        "result": "app/core/auth.py:54,74 key rate_limit() on client_ip(request) and :66 passes client_ip(request) to ip_allowed() against the partner allowed_cidrs allowlist. Both controls inherit client_ip exactly. If a co-tenant on be_edge presents source IP 172.30.250.10, uvicorn trusts its X-Forwarded-For and client_ip becomes attacker-chosen: a rotating forged value evades the fixed-window per-IP rate limit (auth/session_auth brute-force protection), and a forged value inside a partner's registered CIDR defeats the allowed_cidrs allowlist. Whether a co-tenant can actually acquire 172.30.250.10 at runtime (Docker IPAM reservation vs. container start ordering vs. an nginx-down window) is not settled by source and is not reproducible in the provided no-network sandbox.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "compose.be_edge-joinable-network-trusts-static-proxy-ip-for-forwarded-headers"
+    ],
+    "unresolved": [],
+    "_hunter": "h-be-proxy2",
+    "_source": "hunter h-be-wild uncovered",
+    "_hardening": [
+      "Do not place the api service on the externally-joinable be_edge network; give nginx->api its own private, non-external backend network and keep only nginx on be_edge, so co-tenant projects cannot reach api:8000 directly and cannot occupy the trusted proxy address (compose.yaml:42,92-95).",
+      "Bind proxy trust to an unforgeable boundary rather than a shared-subnet IP: terminate the forwarded-header chain on a dedicated private network segment, or authenticate the proxy hop (e.g. mTLS / a shared pre-shared header that the app verifies), instead of relying solely on `--forwarded-allow-ips 172.30.250.10` on a network documented as joinable (compose.yaml:44-45,64,90-91)."
+    ]
+  },
+  {
+    "coverage_id": "db2%23self-hosted%20runner%20host%20provisioning%20%28outside%20repository%29::infra%2Foci%2Frunner.tf%23runner%20host%20identity::ci-runner-host%23outside-repository::SUPPLY-CHAIN-AND-RELEASE.md%23Automation%20identity%20overreach",
+    "canonical_refs": {
+      "surface": "db2#self-hosted runner host provisioning (outside repository)",
+      "boundary": "infra/oci/runner.tf#runner host identity",
+      "subsystem": "ci-runner-host#outside-repository",
+      "attack_class": "SUPPLY-CHAIN-AND-RELEASE.md#Automation identity overreach"
+    },
+    "surface": "Self-hosted runner host provisioning (db2) outside Terraform",
+    "boundary": "Runner installation, service account, docker group and SSH key storage",
+    "subsystem": "CI/CD runner host (not in repo)",
+    "attack_class": "Automation identity overreach",
+    "starting_paths": [
+      "infra/oci/runner.tf",
+      "infra/oci/scripts/deploy.sh"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 2,
+    "status": "out_of_scope",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": [
+      "Runner registration, OS user, docker-socket access and SSH private key storage are not defined in this repository; the decisive facts are carried as blockers of candidate ci-self-hosted-oci-deploy-runner-unscoped-to-deploy-gate."
+    ],
+    "_hunter": null,
+    "_source": "hunter h-be-supply uncovered"
+  },
+  {
+    "coverage_id": "deploy%2Fnginx.conf%23server::deploy%2Fnginx.conf%23set_real_ip_from::deploy::WEB-PROTOCOL-AND-AUTH.md%23Host%20and%20forwarded-header%20trust",
+    "canonical_refs": {
+      "surface": "deploy/nginx.conf#server",
+      "boundary": "deploy/nginx.conf#set_real_ip_from",
+      "subsystem": "deploy",
+      "attack_class": "WEB-PROTOCOL-AND-AUTH.md#Host and forwarded-header trust"
+    },
+    "surface": "Reverse proxy and client-IP chain",
+    "boundary": "Trusted forwarded headers",
+    "subsystem": "Edge configuration",
+    "attack_class": "Host and forwarded-header trust",
+    "starting_paths": [
+      "deploy/nginx.conf",
+      "deploy/Caddyfile",
+      "compose.yaml",
+      "infra/oci/templates/nginx.conf",
+      "infra/oci/templates/api.compose.yaml",
+      "infra/oci/load-balancer.tf",
+      "infra/oci/network.tf",
+      "app/core/security.py",
+      "app/core/app_factory.py"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Host and forwarded-header trust",
+      "WEB-PROTOCOL-AND-AUTH.md#Response-header injection",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules",
+      "CLOUD-AND-DEPLOYMENT.md#Trusted-proxy and mesh identity bypass",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Universal moves",
+      "CLOUD-AND-DEPLOYMENT.md#Validation rules",
+      "CLIENT-SIDE.md#Clickjacking",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLIENT-SIDE.md#Universal moves",
+      "CLIENT-SIDE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "h-be-edge",
+    "reviewed_paths": [
+      "app/core/app_factory.py",
+      "app/core/auth.py",
+      "app/core/security.py",
+      "compose.yaml",
+      "deploy/Caddyfile",
+      "deploy/nginx.conf",
+      "infra/oci/load-balancer.tf",
+      "infra/oci/network.tf",
+      "infra/oci/templates/api.compose.yaml",
+      "infra/oci/templates/nginx.conf",
+      "infra/oci/variables.tf"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-edge",
+        "reviewed_paths": [
+          "deploy/nginx.conf",
+          "compose.yaml",
+          "deploy/Caddyfile",
+          "app/core/security.py",
+          "app/core/auth.py"
+        ],
+        "invariant": "In the compose deployment only the intended edge proxy (Caddy) may set the client IP that nginx real_ip and uvicorn --forwarded-allow-ips propagate into client_ip() for the partner IP allowlist and per-IP auth rate limits.",
+        "method": "source",
+        "result": "nginx trusts X-Forwarded-For from the whole 172.30.250.0/24 (deploy/nginx.conf:36-37), which is the fixed-name be_edge bridge network documented as joinable by other compose projects (compose.yaml:90-95; Caddyfile proxies demo-host:8000). Any be_edge peer can send an arbitrary X-Forwarded-For to nginx:8080, nginx rewrites $remote_addr and forwards it (nginx.conf:57), uvicorn trusts it from 172.30.250.10 (compose.yaml:45), and client_ip() (security.py:109) feeds ip_allowed (auth.py:66) and rate_limit (auth.py:54,74). Recorded as needs_validation candidate edge/compose-nginx-realip-trusts-be_edge-subnet.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-edge",
+        "reviewed_paths": [
+          "infra/oci/templates/nginx.conf",
+          "infra/oci/templates/api.compose.yaml",
+          "infra/oci/load-balancer.tf",
+          "infra/oci/network.tf",
+          "infra/oci/variables.tf"
+        ],
+        "invariant": "In the OCI deployment CF-Connecting-IP is trusted only from the LB subnet, the LB accepts only Cloudflare-originated traffic, and the api port is reachable only from nginx.",
+        "method": "source",
+        "result": "nginx trusts CF-Connecting-IP only from 10.42.0.0/24, the public/LB subnet (templates/nginx.conf:40-41). LB 443 ingress is limited to Cloudflare IPv4 CIDRs, with a validation that forbids 0.0.0.0/0 (network.tf:86-98, variables.tf:62-70). The app NSG admits 8080 only from the LB NSG. api sits on a project-scoped edge network with only nginx (api.compose.yaml:13,19,29), and uvicorn trusts only 172.30.250.10. Cloudflare overwrites CF-Connecting-IP for every zone, so the client IP cannot be forged through this path. No finding; the missing Authenticated Origin Pulls is noted as hardening.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-edge",
+        "reviewed_paths": [
+          "deploy/nginx.conf",
+          "infra/oci/templates/nginx.conf",
+          "app/core/app_factory.py",
+          "app/core/security.py"
+        ],
+        "invariant": "Host and X-Forwarded-Proto never determine absolute URLs, tenant routing or authorization, and untrusted data does not reach response headers.",
+        "method": "source",
+        "result": "Both nginx configs overwrite Host with the constant photoguard. The app never reads Host, request.url or base_url; the session URL is built from settings.allowed_origins[0] (api.py:169). X-Forwarded-Proto is client-influenced but only sets the scope scheme, which no code path consumes. Security response headers are static constants (app_factory.py SECURITY_HEADERS). No finding.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-edge",
+        "reviewed_paths": [
+          "deploy/Caddyfile",
+          "deploy/nginx.conf",
+          "infra/oci/templates/nginx.conf",
+          "app/core/app_factory.py"
+        ],
+        "invariant": "The teacher FE (state-changing complete/cancel UI) cannot be framed cross-origin.",
+        "method": "source",
+        "result": "Every FE-serving edge sets X-Frame-Options DENY and CSP frame-ancestors 'none': both Caddyfile site blocks, and the OCI nginx with the always flag. API responses carry XFO DENY and frame-ancestors 'none' from the app middleware. No clickjacking path.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "edge/compose-nginx-realip-trusts-be_edge-subnet"
+    ],
+    "unresolved": [],
+    "_hunter": "h-be-edge",
+    "_hardening": [
+      "The OCI LB accepts any Cloudflare-range source (network.tf origin_ingress_cidrs) without Authenticated Origin Pulls (load-balancer.tf:53 verify_peer_certificate=false). Another Cloudflare zone can therefore proxy to the origin and bypass this zone's WAF, Access and Turnstile policies. The client IP stays genuine because Cloudflare sets CF-Connecting-IP. Consider mTLS origin pulls.",
+      "Per-IP limits (nginx limit_req/limit_conn on $binary_remote_addr, and app rate_limit on client_ip) key on the full IPv6 /128 when CF-Connecting-IP is IPv6, so one client with a /64 can rotate keys. Consider aggregating IPv6 addresses to /64.",
+      "A compose nginx comment claims headers on direct local 8080 connections are ignored. With docker's default userland-proxy, however, loopback connections to 127.0.0.1:8080 arrive from the be_edge gateway 172.30.250.1, which is inside the trusted range. Impact is limited to local host users."
+    ]
+  },
+  {
+    "coverage_id": "infra%2Foci%23terraform::infra%2Foci%2Fsecrets.tf%23policy::infra%2Foci::CLOUD-AND-DEPLOYMENT.md%23Workload%20identity%20overreach",
+    "canonical_refs": {
+      "surface": "infra/oci#terraform",
+      "boundary": "infra/oci/secrets.tf#policy",
+      "subsystem": "infra/oci",
+      "attack_class": "CLOUD-AND-DEPLOYMENT.md#Workload identity overreach"
+    },
+    "surface": "OCI infrastructure",
+    "boundary": "Workload identity, NSGs and Vault secrets",
+    "subsystem": "OCI infra",
+    "attack_class": "Workload identity overreach",
+    "starting_paths": [
+      "infra/oci",
+      "compose.yaml",
+      "Dockerfile",
+      "scripts/deploy.sh"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "CLOUD-AND-DEPLOYMENT.md#Workload identity overreach",
+      "CLOUD-AND-DEPLOYMENT.md#Unexpected service or management-plane reachability",
+      "CLOUD-AND-DEPLOYMENT.md#Secret exposure across workload boundaries",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Universal moves",
+      "CLOUD-AND-DEPLOYMENT.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-cloud",
+    "reviewed_paths": [
+      "Dockerfile",
+      "app/core/webhook.py",
+      "compose.yaml",
+      "infra/oci/compute.tf",
+      "infra/oci/deployment.json",
+      "infra/oci/load-balancer.tf",
+      "infra/oci/network.tf",
+      "infra/oci/outputs.tf",
+      "infra/oci/runner.tf",
+      "infra/oci/scripts/deploy.sh",
+      "infra/oci/secrets.tf",
+      "infra/oci/templates/api.compose.yaml",
+      "infra/oci/templates/bootstrap.sh",
+      "infra/oci/templates/db-init.sh",
+      "infra/oci/templates/fetch-secret.py",
+      "infra/oci/templates/nginx.conf",
+      "infra/oci/templates/photoguard-purge.service",
+      "infra/oci/templates/primary.compose.yaml",
+      "infra/oci/templates/release.sh",
+      "infra/oci/templates/replica.sh",
+      "infra/oci/templates/standby.compose.yaml",
+      "infra/oci/tests/topology.tftest.hcl",
+      "scripts/deploy.sh"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-cloud",
+        "reviewed_paths": [
+          "infra/oci/secrets.tf",
+          "infra/oci/compute.tf",
+          "infra/oci/templates/fetch-secret.py",
+          "infra/oci/templates/bootstrap.sh",
+          "infra/oci/tests/topology.tftest.hcl"
+        ],
+        "invariant": "Each node's instance principal can read only its own role's Vault secret; the api role cannot read primary (admin/migration) or standby secrets, and no request input selects the secret OCID.",
+        "method": "source",
+        "result": "Dynamic groups match exact instance OCIDs per role (secrets.tf:63-70); the policy grants 'read secret-bundles ... where target.secret.id = <role secret>' per role (secrets.tf:71-79). The secret OCID comes from Terraform-written cloud-init node.json (compute.tf:173), never from a request. The api secret holds only values the api container already receives via env_file, so an api-node workload obtaining the instance principal gains no additional secret. No overreach.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-cloud",
+        "reviewed_paths": [
+          "infra/oci/runner.tf",
+          "infra/oci/scripts/deploy.sh",
+          "infra/oci/deployment.json",
+          "infra/oci/templates/standby.compose.yaml"
+        ],
+        "invariant": "The standby/runner identity's load-balancer authority is limited to backend drain/re-add for this stack and cannot be driven by lower-trust input.",
+        "method": "source",
+        "result": "runner.tf:111-121 grants the standby dynamic group 'use load-balancers' compartment-wide with no LB-OCID condition (acknowledged in its comment). The only caller is deploy.sh (lines 27-30, 48-49) with lb_id/backend names from committed deployment.json; no partner, browser, or request input reaches it. Workloads on db2 already hold the full data replica and the runner's SSH+sudo reach to all nodes, so the LB verb adds no boundary crossing. Hardening only; CI-runner job trust is peer-owned (SUPPLY-CHAIN unit).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-cloud",
+        "reviewed_paths": [
+          "infra/oci/network.tf",
+          "infra/oci/compute.tf",
+          "infra/oci/templates/bootstrap.sh",
+          "app/core/webhook.py"
+        ],
+        "invariant": "Lower-trust input (test-env partner callback URL, untrusted image processing) cannot reach the instance metadata service to mint instance-principal credentials.",
+        "method": "source",
+        "result": "NSG services_out allows app/data egress to 169.254.0.0/16 (network.tf:150-157) and the PHOTOGUARD/DOCKER-USER chain (bootstrap.sh:16-24) filters only inbound, so containers can reach IMDS. But legacy IMDS v1 is disabled (compute.tf:163), IMDSv2 requires an 'Authorization: Bearer Oracle' header, and the webhook sends a POST with only Content-Type and PhotoGuard-* headers (webhook.py:278-283), so a test-env callback URL cannot obtain identity material. Even if obtained, the api principal reads only the api secret already in the container env.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-cloud",
+        "reviewed_paths": [
+          "infra/oci/network.tf",
+          "infra/oci/load-balancer.tf",
+          "infra/oci/templates/api.compose.yaml",
+          "infra/oci/templates/primary.compose.yaml",
+          "infra/oci/templates/standby.compose.yaml",
+          "infra/oci/templates/db-init.sh",
+          "infra/oci/templates/nginx.conf",
+          "compose.yaml"
+        ],
+        "invariant": "No admin, debug, database, or Redis listener is exposed to a lower-trust network than intended.",
+        "method": "source",
+        "result": "All nodes are private (assign_public_ip=false, prohibit_public_ip_on_vnic). LB NSG allows 443 only from Cloudflare CIDRs (network.tf:86-98, validated not 0.0.0.0/0). Backends accept 8080 only from the LB NSG; 5432/6379 only from app/data NSGs; SSH only from the Bastion endpoint and db2. Postgres uses scram-sha-256 with per-role passwords, replication limited to 10.42.20.12 in pg_hba; Redis requirepass. nginx exposes only /api/ and static FE; API docs gated by APP_DEBUG=false in the api secret (secrets.tf:31). Local compose binds db/redis/nginx to 127.0.0.1. No unexpected management-plane reachability.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-cloud",
+        "reviewed_paths": [
+          "infra/oci/secrets.tf",
+          "infra/oci/templates/fetch-secret.py",
+          "infra/oci/templates/bootstrap.sh",
+          "infra/oci/templates/replica.sh",
+          "infra/oci/templates/release.sh",
+          "infra/oci/templates/photoguard-purge.service",
+          "infra/oci/outputs.tf",
+          "infra/oci/deployment.json",
+          "Dockerfile",
+          "scripts/deploy.sh"
+        ],
+        "invariant": "Secrets do not cross into logs, cloud-init metadata, outputs, build artifacts, or a lower-trust workload's environment.",
+        "method": "source",
+        "result": "Secrets are fetched at boot via instance principal into a 0600 .env under umask 077 (fetch-secret.py:50-53) with stderr suppressed (bootstrap.sh:10); the tftest asserts user_data contains no DATABASE_URL/SECRETS_KEY. Terraform outputs and committed deployment.json carry only OCIDs/IPs. Postgres/Redis containers get only DB/Redis passwords; replica.sh unsets REPLICATION_PASSWORD before exec. Dockerfile copies no secrets; tfvars/state/plan/artifacts are gitignored. Primary's purge/migrate one-shots receive the full primary .env (incl. PG_ADMIN_URL) but run the same trusted release image as root-managed units, so there is no lower-trust reader.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-cloud",
+    "_hardening": [
+      "infra/oci/runner.tf:111-121: scope the standby dynamic group's load-balancer permission to the specific LB OCID (condition on target.loadbalancer.id) or a dedicated compartment, and to backend update/health operations, instead of compartment-wide 'use load-balancers'.",
+      "infra/oci/templates/bootstrap.sh:16-24: add a DOCKER-USER rule dropping container-originated traffic to 169.254.169.254 (keeping DNS/NTP as needed) so container workloads cannot reach IMDS/instance-principal endpoints; fetch-secret.py runs on the host, not in containers.",
+      "infra/oci/templates/photoguard-purge.service and release.sh migrate: pass only the variables each command needs (e.g. PG_CLI_URL for purge-sessions) instead of the whole primary .env containing the superuser PG_ADMIN_URL.",
+      "Redis uses one default-user password shared by api nodes and the replication link (secrets.tf:26,42,48); an ACL user for the app without CONFIG/REPLICAOF/DEBUG would reduce blast radius of an api-node compromise.",
+      "The CI self-hosted runner shares db2 (standby DB replica) and has SSH+sudo to all nodes plus Docker access; a dedicated runner instance would separate deploy identity from data-plane workloads (runner job trust is peer-owned)."
+    ]
+  },
+  {
+    "coverage_id": "photoguard%2Fimage.py%23normalize%20output%20delivered%20to%20partner::photoguard%2Fimage.py%23assert_no_metadata::photoguard%2Fimage.py%23metadata-strip::ATTACK-CLASSES.md%23Feature%20abuse%20and%20data%20leakage",
+    "canonical_refs": {
+      "surface": "photoguard/image.py#normalize output delivered to partner",
+      "boundary": "photoguard/image.py#assert_no_metadata",
+      "subsystem": "photoguard/image.py#metadata-strip",
+      "attack_class": "ATTACK-CLASSES.md#Feature abuse and data leakage"
+    },
+    "surface": "Delivered photo produced by photoguard/image.normalize",
+    "boundary": "Upload metadata must not survive into the delivered photo",
+    "subsystem": "Image pipeline",
+    "attack_class": "Feature abuse and data leakage",
+    "starting_paths": [
+      "photoguard/image.py",
+      "app/core/jobs.py",
+      "app/services/api.py",
+      "app/core/webhook.py",
+      "tests/test_image.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Feature abuse and data leakage",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "Decode cost settled by the upload unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "Callback envelope settled by peer units."
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "Caller auth settled by the browser unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "Persistence settled by peer units; residue inside the artifact only here."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "Pixel masking is FE-owned."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "No deployment fact decides this."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "No build input crosses this boundary."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Native decoding is pinned Pillow."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app or local IPC."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 5,
+    "status": "covered",
+    "agent_id": "h-be-meta",
+    "reviewed_paths": [
+      "app/core/jobs.py",
+      "app/core/webhook.py",
+      "app/services/api.py",
+      "photoguard/image.py",
+      "tests/test_delivery.py",
+      "tests/test_image.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-meta",
+        "reviewed_paths": [
+          "photoguard/image.py",
+          "app/core/jobs.py"
+        ],
+        "invariant": "Delivered JPEG is a fresh encode of pixels only: normalize copies decoded pixels into a new Image.new RGB object (_fresh_rgb), thumbnails/marks it (Image.fromarray, no info), saves JPEG without exif/icc_profile/comment, then assert_no_metadata rejects any APP1-APP15, COM, or non-JFIF APP0 and stops at EOI; jobs._normalize_job returns exactly result.jpeg and the parent slices it without alteration.",
+        "method": "source",
+        "result": "No path carries input im.info, ICC, EXIF/GPS, XMP, IPTC, comments, PNG text chunks, or trailing bytes into the output object; Pillow's save only consults the fresh image's empty info. Settled by source.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-meta",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "app/core/webhook.py"
+        ],
+        "invariant": "Only the normalized bytes (image.jpeg) reach the partner webhook, with no uploader-controlled filename/content-type forwarded.",
+        "method": "source",
+        "result": "webhook.deliver is called only at app/services/api.py:327 with image.jpeg from jobs.normalize_isolated; raw upload data is deleted after normalization; _multipart uses fixed filename photo.jpg and Content-Type image/jpeg; payload JSON carries only width/height/sha256/bytes of the output plus server-side fields (input_metadata_found is not sent).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-meta",
+        "reviewed_paths": [
+          "photoguard/image.py"
+        ],
+        "invariant": "Bounded check: JPEG with EXIF (desc+GPS+orientation), ICC, COM, injected XMP APP1, APP15, JFXX APP0 thumbnail and trailing bytes after EOI, and RGBA/RGB PNGs with tEXt, compressed iTXt and iCCP, all normalized with and without mark token, leave no marker strings and only JFIF APP0(14 bytes)/DQT/SOF/DHT/SOS segments with zero bytes after EOI.",
+        "method": "local",
+        "result": "All 6 runs: leaked=[], segments e0,db,db,c0,c4x4,da, app0_len=[14], after_EOI=0; input_metadata_found=True; EXIF orientation applied (64x48 -> 48x64) then discarded.",
+        "artifact": "agents/h-be-meta/artifacts/check-1.txt"
+      },
+      {
+        "agent_id": "h-be-meta",
+        "reviewed_paths": [
+          "tests/test_image.py",
+          "tests/test_delivery.py"
+        ],
+        "invariant": "Existing regression tests cover output metadata absence on the delivery path.",
+        "method": "source",
+        "result": "tests/test_image.py asserts assert_no_metadata on normalized output with EXIF/GPS input and that assert_no_metadata rejects EXIF, ICC, XMP and APPn between scans; tests/test_delivery.py:73 asserts assert_no_metadata on the photo received by the callback server.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-meta",
+    "_source": "final-clean critic wave 4",
+    "_hardening": [
+      "assert_no_metadata runs only inside the isolated child (photoguard/image.py:82) that also parsed the untrusted input; the parent (app/core/jobs.py:107-112 normalize_isolated) accepts the returned bytes without re-checking. A compromised decoder child could return the raw upload (with EXIF/GPS) for delivery. Re-run assert_no_metadata (and a JPEG-only/EOI-terminated check) on payload in the parent before webhook.deliver; the module docstring already says it should be reused on the delivered encoding.",
+      "_is_jpeg_metadata (photoguard/image.py:160-161) accepts any APP0 beginning with JFIF+NUL regardless of length, so an embedded JFIF thumbnail (Xthumbnail/Ythumbnail > 0) would pass, and _jpeg_segments stops at the first EOI so bytes appended after EOI are not inspected. Not reachable today because output is a fresh Pillow encode (APP0 length 14, nothing after EOI), but the checker would not catch either if reused on untrusted output; require an APP0 payload of exactly 14 bytes (segment length 16) with zero thumbnail dimensions and require EOI to be the final two bytes."
+    ]
+  },
+  {
+    "coverage_id": "photoguard%2Finvisible.py%23embed%3B%20extract::app%2Fcore%2Fsessions.py%23find_by_marks%20mark-to-session%20attribution::photoguard%2Finvisible.py%23trace-ledger::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "photoguard/invisible.py#embed; extract",
+      "boundary": "app/core/sessions.py#find_by_marks mark-to-session attribution",
+      "subsystem": "photoguard/invisible.py#trace-ledger",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "Invisible mark embedded in delivered photos and read back by POST /api/v1/trace",
+    "boundary": "Integrity of leak attribution from an unkeyed 64-bit mark",
+    "subsystem": "Image pipeline / trace ledger",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "photoguard/invisible.py",
+      "photoguard/image.py",
+      "app/core/jobs.py",
+      "app/services/api.py",
+      "app/core/sessions.py",
+      "docs/개발/06_비가시표식_설계.md"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "Caller authentication for /trace is settled by the partner trace unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "Cross-tenant trace disclosure is settled by the partner trace and wildcard units."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "Extraction cost is settled by the upload unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "The mark is not part of the callback envelope."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "No deployment fact decides mark integrity."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "No build input crosses this boundary."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "Mark embedded and read server-side."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Pure numpy/Python code."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app or local IPC."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 3,
+    "status": "candidate",
+    "agent_id": "h-be-mark",
+    "reviewed_paths": [
+      "app/core/jobs.py",
+      "app/core/sessions.py",
+      "app/services/api.py",
+      "docs/개발/06_비가시표식_설계.md",
+      "photoguard/image.py",
+      "photoguard/invisible.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-mark",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "app/core/sessions.py",
+          "app/core/jobs.py"
+        ],
+        "invariant": "Mark token is generated from a CSPRNG, recorded only after delivery, unique in the ledger, and trace lookup requires an exact 64-bit match scoped to the calling partner",
+        "method": "source",
+        "result": "Token is secrets.token_bytes(8) per complete attempt (api.py:298), passed to the isolated child and recorded with UNIQUE mark_token only in the post-delivery move (api.py:339). find_by_marks matches exact bytes with WHERE partner_id (sessions.py:74-82). Child results are fixed-format struct records with a count cap (jobs.py:115-123). Random false positive across <=1105 candidates is negligible. No weak randomness or crypto-failure fallback found.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-mark",
+        "reviewed_paths": [
+          "photoguard/invisible.py",
+          "photoguard/image.py",
+          "docs/개발/06_비가시표식_설계.md"
+        ],
+        "invariant": "Leak attribution must not be forgeable by a holder of a marked photo; the design threat model (06 sec.2 Tampering row) claims only exact 64-bit matches can point a photo at a session",
+        "method": "source",
+        "result": "embed/extract use no secret: bit slot is (bx + 8*by) mod 64 (invisible.py:73-75), coefficient pair and margin are fixed constants (invisible.py:12-19), and extract returns the plaintext token (invisible.py:135-140). Anyone holding a delivered photo can read the exact ledger token and re-embed it into any other image, or overwrite it, using the repository code.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-mark",
+        "reviewed_paths": [
+          "photoguard/invisible.py",
+          "photoguard/image.py",
+          "app/services/api.py",
+          "app/core/sessions.py"
+        ],
+        "invariant": "POST /api/v1/trace must not attribute a photo that never passed through session X to session X",
+        "method": "local",
+        "result": "In the sandbox, a delivered photo's token read with invisible.extract equalled the ledger mark_token (agreement ~1.0). An unrelated photo returned found:false, but after embedding that token it returned found:true for the victim session with confidence 0.999. Overwriting the real delivered photo's mark with a random token gave found:false.",
+        "artifact": "agents/h-be-mark/artifacts/check-1.txt"
+      }
+    ],
+    "result_fingerprints": [
+      "photoguard/invisible.py:unkeyed-mark-transplant"
+    ],
+    "unresolved": [],
+    "_hunter": "h-be-mark",
+    "_source": "final-clean critic wave 2",
+    "_hardening": [
+      "POST /api/v1/trace and the CLI trace accept a ledger match regardless of agreement (app/services/api.py:367, app/cli.py:211). Random false positives over <=1105 candidates are negligible at current scale, but a minimum agreement threshold would make the reported confidence meaningful.",
+      "A mark_token collision (birthday bound at about 2^32 sessions) would violate uq_sessions_mark_token after delivery. move() would then raise IntegrityError twice and the result would be recorded as delivery_unknown. Probability is negligible, but handling IntegrityError separately would remove the case.",
+      "Images under 128px or with no textured blocks are delivered with no mark (photoguard/invisible.py:92-96), so they cannot be traced. This is a documented limitation."
+    ]
+  },
+  {
+    "coverage_id": "repo%23be::repo%23be-cross-component::repo%23be-all::ATTACK-CLASSES.md%23Chained%20vulnerabilities%20and%20trust%20boundaries",
+    "canonical_refs": {
+      "surface": "repo#be",
+      "boundary": "repo#be-cross-component",
+      "subsystem": "repo#be-all",
+      "attack_class": "ATTACK-CLASSES.md#Chained vulnerabilities and trust boundaries"
+    },
+    "surface": "Whole backend",
+    "boundary": "Cross-component guarantees",
+    "subsystem": "All backend",
+    "attack_class": "Chained vulnerabilities and trust boundaries",
+    "starting_paths": [
+      "app",
+      "photoguard",
+      "deploy",
+      "infra/oci/templates",
+      "scripts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Chained vulnerabilities and trust boundaries",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-wild",
+    "reviewed_paths": [
+      "app/core/app_factory.py",
+      "app/core/auth.py",
+      "app/core/jobs.py",
+      "app/core/security.py",
+      "app/core/sessions.py",
+      "app/core/webhook.py",
+      "app/models.py",
+      "app/services/api.py",
+      "photoguard/image.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "app/core/app_factory.py",
+          "app/services/api.py",
+          "app/core/security.py",
+          "app/core/auth.py"
+        ],
+        "invariant": "create_app re-registers router routes one by one via app.add_api_route(dependencies=route.dependencies) instead of include_router; every browser state-changing route must still carry both its auth dependency (require_session) and the router-level Origin/CSRF guard (check_origin), and every route must declare exactly one auth callable.",
+        "method": "local",
+        "result": "Enumerated the built FastAPI app's final route tree in the sandbox. All three browser POST routes (/api/v1/session, /session/complete, /session/cancel) carry check_origin AND require_session; the three partner routes carry require_partner only; /health carries none; auth_count==1 on every guarded route. The manual re-registration preserves router-level dependencies, so the cross-component handoff does not drop CSRF/Origin or auth. Invariant holds.",
+        "artifact": "agents/h-be-wild/artifacts/check-1.txt"
+      },
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "app/core/app_factory.py"
+        ],
+        "invariant": "The 11MiB upload body cap applies only to the two upload routes and only when the content-type is multipart/form-data; all other paths keep the 16KiB cap, so a non-upload route cannot inherit the large limit.",
+        "method": "source",
+        "result": "_body_limit (app_factory.py:58-63) returns MAX_UPLOAD_BYTES only when scope path is exactly in UPLOAD_PATHS = {/api/v1/session/complete, /api/v1/trace} AND the first content-type token equals multipart/form-data; otherwise MAX_BODY_BYTES (16KiB). A mismatched/trailing-slash path falls to the smaller cap (fail-safe, more restrictive). Both upload routes are authenticated. No path obtains the large cap improperly.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "app/core/webhook.py",
+          "app/services/api.py"
+        ],
+        "invariant": "The partner record (status, callback_url, signing secret) used for delivery must be the fresh record for the session's own partner, re-read immediately before each send, and the SSRF-validated IP must be pinned across retries so a second-order DNS/record change cannot redirect or de-authorize the outbound call.",
+        "method": "source",
+        "result": "deliver() (webhook.py:246-300) re-reads the partner via _fresh_partner before resolving and again before every attempt; suspended partner aborts; secret is decrypted per-attempt so rotation/revocation takes effect; resolve+ _resolve_within validate all live addresses are public and _PinnedConnection connects to that checked IP while doing TLS SNI/cert verification against the original hostname (rebinding-safe). partner_id flows from s.partner_id only; payload partner_id==partner.id. No cross-partner or stale-record delivery path found.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "app/core/sessions.py",
+          "app/core/jobs.py"
+        ],
+        "invariant": "The trace oracle must only reveal a session owned by the requesting partner even though the mark tokens are derived from an arbitrary attacker-supplied image and from fixed-format child-process output.",
+        "method": "source",
+        "result": "trace (api.py:352-373) extracts marks in an isolated child; extract_isolated (jobs.py:115-123) parses only fixed-width binary records (count<=1105, exact length check, no deserialization). recent_sizes and find_by_marks (sessions.py:74-95) both filter WHERE partner_id == requesting partner; mark_token is globally unique but the query is partner-scoped, so a photo bearing another tenant's token yields found:False. Tenant isolation on the second-order token->session lookup holds.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "app/core/jobs.py",
+          "photoguard/image.py"
+        ],
+        "invariant": "Output of the untrusted-image child process must cross back to the parent only as fixed-format bytes (no object injection), and parent-trusted fields (width/height) must stay bounded.",
+        "method": "source",
+        "result": "_child_main sends _OK + struct-packed header/records + raw jpeg over a Pipe; parent uses struct.unpack_from with fixed formats and never unpickles (jobs.py:54-123). width/height come from Pillow-normalized output bounded by MAX_SIDE=2048 (image.py); stored image_width/height feed recent_sizes which re-bounds sizes (read_marks skips size>MAX_SIDE or <1). No deserialization or unbounded-size path into the parent. Boundary holds; residual child-compromise risk requires a Pillow RCE (excluded, pinned dep).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "app/core/sessions.py",
+          "app/models.py"
+        ],
+        "invariant": "Child names/photos must never be persisted to the durable ledger or logs; the Redis snapshot (the only copy of names) must be dropped on every terminal transition.",
+        "method": "source",
+        "result": "Session model (models.py) stores no name/photo fields (only counts, mode, mark_token, sizes). drop_snapshot is called on every terminal transition in sessions.py (expire_if_due, _reopen expiry, cancel) and in api.py _deliver_and_record/cancel; on RedisError it logs and relies on TTL. Logs emit only public session id, fixed codes, counts, route templates. Lifecycle invariant holds; residual: names linger in Redis up to TTL if delete fails (noted as hardening).",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-wild",
+    "_hardening": [
+      "compose.yaml names the edge network be_edge with a fixed /24 and a static proxy IP 172.30.250.10, and the api container also attaches to be_edge listening on 0.0.0.0:8000; the comment invites other compose projects to join be_edge. A co-located hostile container on be_edge can reach the API directly (auth still required) and, if nginx has not claimed 172.30.250.10, could obtain that IP and then be trusted by uvicorn --forwarded-allow-ips for X-Forwarded-For, spoofing client_ip to bypass per-IP rate limits and partner CIDR allowlists. Recommend not sharing be_edge with untrusted projects, binding the api service only to the internal/default network behind nginx, and treating the forwarded-header trust as defense-in-depth rather than a sole control. Deployment-level; needs environment validation.",
+      "sessions.drop_snapshot swallows RedisError and relies on the TTL, so child-name PII can persist in Redis for up to session_ttl_seconds (default 900s) after a session terminates if the DELETE fails. Consider a bounded retry or a shorter post-terminal TTL to tighten the 'names only exist during the session' guarantee.",
+      "webhook delivery for env=='test' partners performs no public-IP SSRF check (resolve returns addresses[0] unvalidated) and allows http on arbitrary ports by design; this is operator-gated (only the CLI creates partners) but means a mistakenly-created test partner pointed at an internal/metadata address would receive the normalized photo. Consider at least blocking loopback/link-local/metadata ranges even in test mode."
+    ]
+  },
+  {
+    "coverage_id": "repo%23be::repo%23be-obvious::repo%23be-all::ATTACK-CLASSES.md%23Obvious%20things",
+    "canonical_refs": {
+      "surface": "repo#be",
+      "boundary": "repo#be-obvious",
+      "subsystem": "repo#be-all",
+      "attack_class": "ATTACK-CLASSES.md#Obvious things"
+    },
+    "surface": "Whole backend",
+    "boundary": "Basic exposures",
+    "subsystem": "All backend",
+    "attack_class": "Obvious things",
+    "starting_paths": [
+      "app",
+      "photoguard",
+      "deploy",
+      "infra",
+      "scripts",
+      "sdk",
+      "docs",
+      "migrations",
+      ".github",
+      "tests",
+      "compose.yaml",
+      "Dockerfile",
+      ".gitignore",
+      ".dockerignore",
+      "CLAUDE.md",
+      "README.md"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Obvious things",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-obvious",
+    "reviewed_paths": [
+      ".dockerignore",
+      ".gitignore",
+      "Dockerfile",
+      "app",
+      "app/cli.py",
+      "app/core/app_factory.py",
+      "app/core/config.py",
+      "app/core/errors.py",
+      "app/core/sessions.py",
+      "app/core/webhook.py",
+      "app/services/api.py",
+      "compose.yaml",
+      "deploy",
+      "deploy/Caddyfile",
+      "deploy/db-init.sh",
+      "deploy/nginx.conf",
+      "docs/examples/receiver_example.py",
+      "infra/oci/deployment.json",
+      "infra/oci/load-balancer.tf",
+      "infra/oci/secrets.tf",
+      "infra/oci/templates/api.compose.yaml",
+      "infra/oci/templates/nginx.conf",
+      "infra/oci/templates/release.sh",
+      "infra/oci/terraform.tfvars.example",
+      "infra/oci/tests/fixture.txt",
+      "migrations/security.sql",
+      "photoguard",
+      "requirements.lock",
+      "requirements.txt",
+      "scripts",
+      "scripts/demo_host.py",
+      "scripts/deploy.sh",
+      "scripts/gen-env.sh",
+      "scripts/smoke.py",
+      "sdk/python/test_photoguard_partner.py",
+      "tests/conftest.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "app/core/config.py",
+          "scripts/gen-env.sh",
+          "scripts/deploy.sh",
+          "compose.yaml",
+          "deploy/db-init.sh",
+          "infra/oci/deployment.json",
+          "infra/oci/terraform.tfvars.example",
+          "infra/oci/tests/fixture.txt",
+          "docs/examples/receiver_example.py",
+          "sdk/python/test_photoguard_partner.py",
+          "tests/conftest.py",
+          "app/cli.py"
+        ],
+        "invariant": "No hardcoded passwords, API keys, tokens, private keys or default credentials in tracked source or history",
+        "method": "source",
+        "result": "git grep for password/secret/token/bearer/BEGIN PRIVATE/AKIA/ghp_/sk_live/credentialed DB URLs found only env interpolation, runtime-random generation (secrets.token_urlsafe in gen-env.sh, deploy.sh, cli.py) and obvious placeholders (whsec_... in receiver example, pk_live_x/whsec_test in SDK unit test, <SVC_CLI_DB_PASSWORD> in smoke.py docstring, REPLACE OCIDs in tfvars example). Settings has no defaults for secrets and enforces pepper length and AES key size. infra/oci/deployment.json contains OCI resource OCIDs and private IPs (identifiers, not credentials). A historical, deleted .env.example held placeholder values only.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "migrations/security.sql",
+          "app/cli.py",
+          "tests/conftest.py",
+          "scripts/demo_host.py",
+          "scripts/smoke.py"
+        ],
+        "invariant": "No seed/test/example credentials that work in production",
+        "method": "source",
+        "result": "Migrations insert no rows; partners and keys are created only by the operator CLI with random values. Test/demo/smoke partners are created at runtime with random keys and are not shipped (Dockerfile copies only photoguard/, app/, migrations/; .dockerignore excludes tests and docs).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "app/core/app_factory.py",
+          "infra/oci/secrets.tf",
+          "infra/oci/templates/api.compose.yaml"
+        ],
+        "invariant": "Debug/dev mode cannot be enabled by request and exposes nothing sensitive",
+        "method": "source",
+        "result": "app_debug is read only from environment (default False; OCI secrets.tf sets APP_DEBUG=false; compose does not set it). It only toggles FastAPI docs/openapi routes; there is no query or header toggle. uvicorn runs without --reload.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "deploy/nginx.conf"
+        ],
+        "invariant": "No unprotected /debug,/admin,/test,/metrics,/env,/.env,/config endpoints",
+        "method": "source",
+        "result": "Only exempt route is GET /api/v1/health returning {status:ok} (plus docs when APP_DEBUG). assert_guarded at create and at startup rejects any route without exactly one auth dependency and any Mount/Starlette Route. nginx proxies only /api/; OCI nginx serves the static FE build from /srv/fe; no admin or metrics endpoints exist.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          ".gitignore",
+          ".dockerignore"
+        ],
+        "invariant": "Secret files not committed and ignore rules cover secrets and local config",
+        "method": "source",
+        "result": "git ls-files shows no .env, *.pem, *.key, credentials, tfstate or tfvars. .gitignore covers .env, *.tfvars, *.tfstate*, .terraform, infra/oci/.sessions and test photo folders; .dockerignore excludes .env, .git, docs and tests.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "requirements.txt",
+          "requirements.lock",
+          "Dockerfile"
+        ],
+        "invariant": "Dependencies and images are pinned",
+        "method": "source",
+        "result": "requirements.txt uses exact pins; requirements.lock is hash-locked and installed with --require-hashes; base and service images are digest-pinned. CVE lookup is not possible offline; no known CVE identified for the pinned versions within this review (supply-chain depth is peer-owned).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "app",
+          "photoguard",
+          "scripts",
+          "infra/oci/templates/release.sh"
+        ],
+        "invariant": "No eval/exec/pickle/shell=True or dynamic import with external input",
+        "method": "source",
+        "result": "No eval, exec, pickle, marshal, yaml.load, os.system or shell=True in Python; jobs.py explicitly avoids deserializing child output. Shell exec usages are fixed docker/psql commands with operator-controlled values.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "deploy/Caddyfile",
+          "infra/oci/templates/nginx.conf"
+        ],
+        "invariant": "No permissive CORS and no insecure cookies",
+        "method": "source",
+        "result": "No CORSMiddleware or Access-Control-* headers anywhere; the API sets no cookies (auth uses Authorization and X-Session-Token headers).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "app/core/sessions.py",
+          "app/core/webhook.py",
+          "scripts/demo_host.py"
+        ],
+        "invariant": "No open redirect",
+        "method": "source",
+        "result": "The API issues no redirects. return_url is built from the operator-registered partner.return_url (validated by check_url at registration) with reserved query params replaced; the partner-supplied state is only a query value (max 128, printable). demo_host.py /start redirects only to the URL returned by the API and its UI listens on 127.0.0.1.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "infra/oci/load-balancer.tf",
+          "deploy"
+        ],
+        "invariant": "TLS enforced at the public edge",
+        "method": "source",
+        "result": "Compose prod: Caddy terminates TLS with automatic HTTPS redirect and HSTS; nginx/postgres/redis ports bind loopback or internal networks. OCI: LB listener is 443 HTTPS only, nginx adds HSTS and binds PRIVATE_IP:8080. Plain HTTP exists only on internal hops.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "app/core/app_factory.py",
+          "app/core/errors.py",
+          "app/core/config.py"
+        ],
+        "invariant": "Production errors do not return stack traces, paths or SQL errors",
+        "method": "source",
+        "result": "AppError returns fixed code and message; RequestValidationError returns only sanitized field locations; the generic Exception handler and outer SecurityMiddleware return a fixed INTERNAL body and log only the exception type; settings errors list field names only (hide_input_in_errors). nginx error_page maps to fixed JSON bodies.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-obvious",
+        "reviewed_paths": [
+          "photoguard",
+          "app"
+        ],
+        "invariant": "No security-relevant TODO/FIXME/HACK/XXX comments",
+        "method": "source",
+        "result": "No TODO/FIXME/HACK comments in code or config; XXX matches are mktemp templates and a doc format placeholder; the only TODO is in a planning document about feature research.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-obvious",
+    "_hardening": [
+      "infra/oci/deployment.json commits OCI resource OCIDs (bastion, load balancer, instances), region and private IPs; not credentials, but removing it from the repo reduces reconnaissance value.",
+      "deploy/nginx.conf and infra/oci/templates/nginx.conf do not raise client_max_body_size for /api/v1/trace while the app accepts 11MiB multipart there; functional mismatch, not a security exposure.",
+      "Dependency CVE status could not be checked offline; run pip-audit against requirements.lock as an owner-side check."
+    ]
+  },
+  {
+    "coverage_id": "repo%23be::repo%23be-wildcard::repo%23be-all::ATTACK-CLASSES.md%23Wildcard",
+    "canonical_refs": {
+      "surface": "repo#be",
+      "boundary": "repo#be-wildcard",
+      "subsystem": "repo#be-all",
+      "attack_class": "ATTACK-CLASSES.md#Wildcard"
+    },
+    "surface": "Whole backend",
+    "boundary": "Unassigned anomalies",
+    "subsystem": "All backend",
+    "attack_class": "Wildcard",
+    "starting_paths": [
+      "app",
+      "photoguard",
+      "scripts",
+      "tests",
+      "docs/examples"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Wildcard",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-wild",
+    "reviewed_paths": [
+      "app/core/auth.py",
+      "app/core/security.py",
+      "app/core/sessions.py",
+      "app/models.py",
+      "app/services/api.py",
+      "compose.yaml",
+      "docs/examples/receiver_example.py",
+      "photoguard/image.py",
+      "scripts/demo_host.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "app/core/security.py",
+          "app/core/auth.py",
+          "compose.yaml"
+        ],
+        "invariant": "client_ip (used for per-IP rate-limit buckets and the partner CIDR allowlist) must reflect a forwarded header only when the connection comes from the single trusted proxy, so a client cannot spoof its source IP.",
+        "method": "source",
+        "result": "client_ip (security.py:106-109) returns request.client.host and never reads X-Forwarded-* directly; uvicorn is launched with --proxy-headers --forwarded-allow-ips 172.30.250.10 (compose.yaml) and nginx holds that static edge IP. A peer on be_edge with any other IP is not trusted for XFF. The in-process trust chain is sound. Residual deployment risk (be_edge is joinable by other compose projects; if nginx's static .10 were unclaimed a hostile container could impersonate the trusted proxy) is noted as hardening/uncovered and needs deployment validation.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "app/models.py"
+        ],
+        "invariant": "Idempotency replay must return the original session token only to the same partner that created it, and only for a live non-terminal session with a matching request body.",
+        "method": "source",
+        "result": "_idempotent_replay (api.py:206-218) selects WHERE partner_id==this partner AND idempotency_key, and 409s unless request_hash matches, idem_response_enc present, state not terminal, and still live. The sealed response (AES-GCM, AAD idem_response) is partner-scoped via the UniqueConstraint(partner_id, idempotency_key). No cross-partner token disclosure or terminal/expired resurrection path. Holds.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "app/core/sessions.py"
+        ],
+        "invariant": "return_url must redirect only to the partner's registered return_url with reserved query params set, with no attacker-controlled host/scheme (no open redirect).",
+        "method": "source",
+        "result": "return_url (sessions.py:125-132) splits partner.return_url (operator-registered, validated at CLI registration), strips any pre-existing reserved keys, appends photoguard_session/result/state via urlencode, and reconstructs with the original netloc/scheme. state_param is _printable-checked at create and urlencoded here. No user-controlled host. Open-redirect invariant holds.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "scripts/demo_host.py",
+          "docs/examples/receiver_example.py"
+        ],
+        "invariant": "Demo/example receiver code is non-product (excluded from the deployed image) and its documented receiver verification (timestamp window, HMAC over original payload bytes, partner/delivery id, photo hash, content-hash idempotency) round-trips with the real sender without weakening any sender-side guarantee.",
+        "method": "source",
+        "result": "demo_host.py is explicitly dev-only and not in the Docker image (Dockerfile copies only app/, photoguard/, migrations/). Receiver example verifies ts +-300s, v1=HMAC(secret, ts.payload_bytes), partner_id==expected, header/delivery/session id triple-equality, sha256+len of photo, and dedups by sha256(payload+photo). Sender retries reuse identical payload bytes (timestamp only in header/HMAC, not in the dedup digest), so retries dedup correctly. No sender-side invariant is relaxed. Holds.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-wild",
+        "reviewed_paths": [
+          "app/services/api.py",
+          "photoguard/image.py"
+        ],
+        "invariant": "The server-enforced exposure rule governs the exposed_child_ids metadata list vs consent snapshot; pixel-level face masking is performed in the browser (MediaPipe is FE-only) and is out of BE scope by design.",
+        "method": "source",
+        "result": "check_rules (api.py:123-135) enforces mode membership, id validity against the frozen consent snapshot, individual-mode single id, and group-mode granted-consent. The BE normalizes pixels (resize/strip/mark) but does not and cannot detect faces, so it cannot verify that non-exposed children are visually masked. This is an intended trust boundary (teacher/FE responsibility) documented in architecture, not a BE invariant failure. No metadata-vs-consent bypass found in the BE path.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-wild",
+    "_hardening": [
+      "compose.yaml names the edge network be_edge with a fixed /24 and a static proxy IP 172.30.250.10, and the api container also attaches to be_edge listening on 0.0.0.0:8000; the comment invites other compose projects to join be_edge. A co-located hostile container on be_edge can reach the API directly (auth still required) and, if nginx has not claimed 172.30.250.10, could obtain that IP and then be trusted by uvicorn --forwarded-allow-ips for X-Forwarded-For, spoofing client_ip to bypass per-IP rate limits and partner CIDR allowlists. Recommend not sharing be_edge with untrusted projects, binding the api service only to the internal/default network behind nginx, and treating the forwarded-header trust as defense-in-depth rather than a sole control. Deployment-level; needs environment validation.",
+      "sessions.drop_snapshot swallows RedisError and relies on the TTL, so child-name PII can persist in Redis for up to session_ttl_seconds (default 900s) after a session terminates if the DELETE fails. Consider a bounded retry or a shorter post-terminal TTL to tighten the 'names only exist during the session' guarantee.",
+      "webhook delivery for env=='test' partners performs no public-IP SSRF check (resolve returns addresses[0] unvalidated) and allows http on arbitrary ports by design; this is operator-gated (only the CLI creates partners) but means a mistakenly-created test partner pointed at an internal/metadata address would receive the normalized photo. Consider at least blocking loopback/link-local/metadata ranges even in test mode."
+    ]
+  },
+  {
+    "coverage_id": "sdk%2Fpython%2Fphotoguard_partner.py%23PhotoGuard._call::sdk%2Fpython%2Fphotoguard_partner.py%23bearer%20key%20transport%20and%20redirects::sdk%2Fpython%23outbound-client::WEB-PROTOCOL-AND-AUTH.md%23API-key%20exposure%20and%20unsafe%20transport",
+    "canonical_refs": {
+      "surface": "sdk/python/photoguard_partner.py#PhotoGuard._call",
+      "boundary": "sdk/python/photoguard_partner.py#bearer key transport and redirects",
+      "subsystem": "sdk/python#outbound-client",
+      "attack_class": "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport"
+    },
+    "surface": "Partner SDK outbound API client",
+    "boundary": "Partner bearer key transport, redirect handling and response trust",
+    "subsystem": "Partner SDK",
+    "attack_class": "API-key exposure and unsafe transport",
+    "starting_paths": [
+      "sdk/python/photoguard_partner.py",
+      "sdk/python/README.md",
+      "sdk/python/test_photoguard_partner.py",
+      "docs/연동가이드.md"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#API-key exposure and unsafe transport",
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "WEB-PROTOCOL-AND-AUTH.md#Universal moves",
+      "WEB-PROTOCOL-AND-AUTH.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "Receiver-side verification settled by the SDK crypto unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "SDK runs server-side."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "Tenant scoping settled server-side."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "Client calls use a fixed timeout."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "No deployment fact decides this."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "No build input crosses this boundary."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Pure Python stdlib."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app or local IPC."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 5,
+    "status": "covered",
+    "agent_id": "h-be-sdkclient",
+    "reviewed_paths": [
+      "deploy/Caddyfile",
+      "deploy/nginx.conf",
+      "docs/연동가이드.md",
+      "infra/oci/templates/nginx.conf",
+      "sdk/python/README.md",
+      "sdk/python/photoguard_partner.py",
+      "sdk/python/test_photoguard_partner.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-sdkclient",
+        "reviewed_paths": [
+          "sdk/python/photoguard_partner.py"
+        ],
+        "invariant": "Bearer partner API key must only be sent to the configured gateway origin; redirects must not carry it to another host or a downgraded scheme",
+        "method": "local",
+        "result": "Python 3.12.15 urllib default HTTPRedirectHandler, used unmodified by PhotoGuard._call (sdk/python/photoguard_partner.py:106-113), copies the Authorization header into the redirected request. A 302 from the base_url host to a different host (localhost:B) delivered 'Bearer pk_test_cp_dummy000_DUMMYKEY' to that host for both session_state (GET) and create_session (POST downgraded to GET), and the SDK accepted the other host's 200 JSON as the gateway response. This is a property of the client only; exploitation requires the configured gateway origin (or its edge) to emit a cross-host redirect, which no lower-trust principal can cause per source: app routes, deploy/nginx.conf and infra/oci/templates/nginx.conf emit no 3xx on /api/, and base_url is operator-set from PHOTOGUARD_API_BASE. Recorded as hardening, not a finding.",
+        "artifact": "agents/h-be-sdkclient/artifacts/check-1.txt"
+      },
+      {
+        "agent_id": "h-be-sdkclient",
+        "reviewed_paths": [
+          "sdk/python/photoguard_partner.py",
+          "sdk/python/README.md",
+          "sdk/python/test_photoguard_partner.py",
+          "docs/연동가이드.md"
+        ],
+        "invariant": "API key must not appear in URLs, exception messages, logs or chained tracebacks",
+        "method": "source",
+        "result": "Key is only placed in the Authorization header (photoguard_partner.py:108). GatewayError messages contain only HTTP status or exception type name and are raised 'from None' (114-117), so HTTPError/URLError objects (with request headers) are not chained. from_env error names only the missing variable (67). Docs and README place the key in env/secret storage and curl examples use https. No key exposure path found.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-sdkclient",
+        "reviewed_paths": [
+          "sdk/python/photoguard_partner.py",
+          "deploy/nginx.conf",
+          "infra/oci/templates/nginx.conf",
+          "deploy/Caddyfile"
+        ],
+        "invariant": "Transport scheme for the bearer key is TLS and response data is trusted only from the gateway",
+        "method": "source",
+        "result": "from_env accepts any scheme for PHOTOGUARD_API_BASE (61) with no https enforcement; documented value is https://photo-guard.cloud (README.md:9). An http base_url is an operator misconfiguration of the partner's own server, not a lower-trust-principal path. Gateway-side proxies return only fixed JSON 4xx/5xx on /api paths, no redirects. Response fields (session_id, url, state, found) are type-checked; url is passed to the teacher browser by partner code, trusted because it comes from the authenticated gateway response.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-sdkclient",
+    "_source": "final-clean critic wave 4",
+    "_hardening": [
+      "sdk/python/photoguard_partner.py:106-113 PhotoGuard._call uses urllib.request.urlopen with the default redirect handler, which forwards 'Authorization: Bearer pk_...' to any redirect target, including another host or an https->http downgrade, and accepts the redirected host's JSON as the gateway response (observed locally, check-1). Install an opener whose HTTPRedirectHandler refuses redirects (raise GatewayError on any 3xx) since the API never redirects; regression: loopback 302 to another host must raise GatewayError and the second host must receive no request.",
+      "sdk/python/photoguard_partner.py:61 from_env does not require an https:// PHOTOGUARD_API_BASE; reject non-https schemes (allow http only for explicit loopback test use) so a mistyped base URL cannot send the live key in cleartext.",
+      "sdk/python/photoguard_partner.py:82 session_state interpolates session_id into the path without quoting; validate it against ^s_[A-Za-z0-9_-]+$ or urllib.parse.quote(session_id, safe='') so a value containing '/', '?' or '..' cannot retarget the authenticated request to another gateway path."
+    ]
+  },
+  {
+    "coverage_id": "sdk%2Fpython%2Fphotoguard_partner.py%23verify::sdk%2Fpython%2Fphotoguard_partner.py%23verify_delivery::sdk%2Fpython::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "sdk/python/photoguard_partner.py#verify",
+      "boundary": "sdk/python/photoguard_partner.py#verify_delivery",
+      "subsystem": "sdk/python",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "Partner receiver SDK and examples",
+    "boundary": "Receiver signature, replay and state verification",
+    "subsystem": "Partner SDK",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "sdk/python/photoguard_partner.py",
+      "docs/examples/receiver_example.py",
+      "scripts/demo_host.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Out-of-order and stale message acceptance",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Message boundary and canonicalization disagreement",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Universal moves",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-be-webhook",
+    "reviewed_paths": [
+      "app/core/webhook.py",
+      "docs/examples/receiver_example.py",
+      "scripts/demo_host.py",
+      "sdk/python/photoguard_partner.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-be-webhook",
+        "reviewed_paths": [
+          "sdk/python/photoguard_partner.py",
+          "app/core/webhook.py"
+        ],
+        "invariant": "Receiver signature verification matches the sender canonical form (v1=HMAC-SHA256(secret, ts + '.' + raw payload bytes)) with constant-time comparison and a bounded timestamp window; envelope (Delivery-Id header) and photo part are bound to the signed payload.",
+        "method": "source",
+        "result": "Holds. SDK verify_callback checks a digit timestamp within 300 s, recomputes the HMAC over raw payload bytes, compares with hmac.compare_digest, then requires partner_id == own id, header Delivery-Id == payload delivery_id == session_id, and photo sha256/length equal to the signed image fields. Sender webhook.sign uses the identical construction; the photo is outside the MAC but bound by the signed hash.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-webhook",
+        "reviewed_paths": [
+          "docs/examples/receiver_example.py",
+          "scripts/demo_host.py",
+          "sdk/python/photoguard_partner.py"
+        ],
+        "invariant": "Replay within the timestamp window and same-ID different-content messages cannot cause duplicate or substituted storage.",
+        "method": "source",
+        "result": "Holds. receiver_example and demo_host key storage on (partner_id, delivery_id)/delivery_id with a content hash: identical replay returns the same ACK without re-storing, differing content returns 409; demo_host does this under a lock. The SDK documents that step (6) uniqueness is the caller's responsibility. Secrets come from env/config (placeholders only); new_state uses secrets.token_urlsafe(24).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-be-webhook",
+        "reviewed_paths": [
+          "docs/examples/receiver_example.py",
+          "scripts/demo_host.py"
+        ],
+        "invariant": "Multipart parsing on the receiver yields the same payload bytes that were signed.",
+        "method": "source",
+        "result": "Holds. The sender emits the payload part without a filename as raw UTF-8 JSON; receiver_example re-encodes the framework-decoded str as UTF-8 and demo_host uses get_payload(decode=True); any divergence fails the HMAC (safe rejection). The boundary is a fresh 128-bit random value per delivery.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-be-webhook",
+    "_hardening": [
+      "sdk/python/photoguard_partner.py:126 (also docs/examples/receiver_example.py:38, scripts/demo_host.py:143): str.isdigit() accepts Unicode digits such as superscripts, and very long digit strings exceed Python's int max-str-digits, so int(ts) raises ValueError outside the try block and the receiver returns 500 instead of a clean 400; validate with a regex [0-9]{1,12} before int(). No verification bypass results.",
+      "app/core/webhook.py:_is_public relies on ipaddress.is_global; explicitly reject NAT64 (64:ff9b::/96) and 6to4 (2002::/16) embedded private IPv4 in case IPv6 egress is ever enabled.",
+      "infra/oci/network.tf:150 permits all-protocol egress to 169.254.0.0/16; narrowing it to the specific DNS/NTP/IMDS addresses and ports reduces SSRF blast radius."
+    ]
+  }
+]

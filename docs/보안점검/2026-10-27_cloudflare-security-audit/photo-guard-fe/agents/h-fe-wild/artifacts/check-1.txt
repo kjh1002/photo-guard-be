@@ -1,0 +1,14 @@
+COMMAND: bash C:/Users/Administrator/security-audit-skill/_sandbox/run-fe.sh sh -c 'npx vite build --logLevel warn >/dev/null 2>&1; echo "build exit=$?"; find dist -type f | grep -v mediapipe | sort; echo "--- grep mock markers in dist (installMock, s_dev, #/dev, docs/prototype, editor-demo)"; grep -rlE "installMock|s_dev|가상 알림장|docs/prototype|editor-demo" dist --include=*.js --include=*.html || echo "no matches"'
+LIMITS: sandbox defaults (no network, 1 GiB, 1 CPU, 128 pids, 300 s)
+OUTPUT:
+build exit=0
+dist/assets/index-Bcmzzep7.js
+dist/assets/index-CRa4nbPU.css
+dist/favicon.svg
+dist/icons.svg
+dist/index.html
+dist/models/LICENSE.txt
+dist/models/blaze_face_short_range.tflite
+dist/robots.txt
+--- grep mock markers in dist (installMock, s_dev, #/dev, docs/prototype, editor-demo)
+no matches

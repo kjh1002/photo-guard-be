@@ -1,0 +1,1168 @@
+[
+  {
+    "coverage_id": "%2Fopt%2Fphotoguard%2Fbin%2Fpush-fe.sh%23sudo%20deploy%20entry%20%28outside%20repository%29::.github%2Fworkflows%2Fci.yml%23deploy%20push-fe.sh%20invocation::release-infrastructure%23outside-repository::SUPPLY-CHAIN-AND-RELEASE.md%23Automation%20identity%20overreach",
+    "canonical_refs": {
+      "surface": "/opt/photoguard/bin/push-fe.sh#sudo deploy entry (outside repository)",
+      "boundary": ".github/workflows/ci.yml#deploy push-fe.sh invocation",
+      "subsystem": "release-infrastructure#outside-repository",
+      "attack_class": "SUPPLY-CHAIN-AND-RELEASE.md#Automation identity overreach"
+    },
+    "surface": "Server-side deploy script push-fe.sh invoked via sudo",
+    "boundary": "Deploy account to root on backend nodes",
+    "subsystem": "Release infrastructure (not in this repo)",
+    "attack_class": "Automation identity overreach",
+    "starting_paths": [
+      ".github/workflows/ci.yml"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 2,
+    "status": "out_of_scope",
+    "agent_id": null,
+    "reviewed_paths": [],
+    "local_checks": [],
+    "result_fingerprints": [],
+    "unresolved": [
+      "push-fe.sh and the deploy account's sudoers entry are not in this repository (nor in photo-guard-be); tar member/symlink handling cannot be reviewed from source. Owner should review the script on the hosts."
+    ],
+    "_hunter": null,
+    "_source": "hunter h-fe-supply uncovered"
+  },
+  {
+    "coverage_id": ".github%2Fworkflows%2Fci.yml%23jobs::.github%2Fworkflows%2Fci.yml%23deploy::.github%2Fworkflows::SUPPLY-CHAIN-AND-RELEASE.md%23Mutable%20and%20unbound%20build%20inputs",
+    "canonical_refs": {
+      "surface": ".github/workflows/ci.yml#jobs",
+      "boundary": ".github/workflows/ci.yml#deploy",
+      "subsystem": ".github/workflows",
+      "attack_class": "SUPPLY-CHAIN-AND-RELEASE.md#Mutable and unbound build inputs"
+    },
+    "surface": "CI workflow, install scripts and model assets",
+    "boundary": "Build and deploy trust",
+    "subsystem": "CI/CD and assets",
+    "attack_class": "Mutable and unbound build inputs",
+    "starting_paths": [
+      ".github/workflows/ci.yml",
+      "package.json",
+      "package-lock.json",
+      "scripts",
+      "public",
+      "sbom/frontend.cdx.json"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "SUPPLY-CHAIN-AND-RELEASE.md#Mutable and unbound build inputs",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Untrusted code in a privileged workflow",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Workflow command and expression confusion",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Cache, artifact, and workspace trust mixing",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Universal moves",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "h-fe-supply",
+    "reviewed_paths": [
+      ".github/workflows/ci.yml",
+      "package-lock.json",
+      "package.json",
+      "public/models/blaze_face_short_range.tflite",
+      "sbom/frontend.cdx.json",
+      "scripts/copy-wasm.mjs",
+      "scripts/fetch-models.sh",
+      "scripts/sbom-normalize.mjs",
+      "src/editor/detect.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-fe-supply",
+        "reviewed_paths": [
+          ".github/workflows/ci.yml"
+        ],
+        "invariant": "Deployment authority (self-hosted runner labelled oci-deploy holding SSH access to deploy@backends with sudo push-fe.sh) is reachable only from reviewed main-branch code via workflow_dispatch",
+        "method": "source",
+        "result": "The only gate is the in-YAML condition at ci.yml:42. The same workflow is triggered by pull_request (ci.yml:6), for which GitHub executes the workflow file from the PR merge ref, so a PR author can edit/drop the if-condition or add a job with runs-on [self-hosted, linux, ARM64, oci-deploy] and run arbitrary code on the deploy runner. Reachability depends on hosted facts not in source (repo visibility/fork policy, fork-PR approval setting, runner group repository/workflow restrictions, who has write access). Reported as needs_validation candidate.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-supply",
+        "reviewed_paths": [
+          ".github/workflows/ci.yml"
+        ],
+        "invariant": "Deployed artifact identity is bound to the build of the same trusted run; no lower-trust cache/artifact crosses into deploy",
+        "method": "source",
+        "result": "deploy downloads artifact 'dist' with download-artifact@v4 without run-id, which resolves only within the current workflow run (ci.yml:46-49); for workflow_dispatch on main, build also ran on main. setup-node npm cache (ci.yml:22) only caches the npm download cache; npm ci verifies lockfile integrity hashes, and PR-scoped caches are not restorable from main. vars.OCI_BACKEND_IPS (ci.yml:53) is an admin-set repository variable, not attacker-controlled. No expression injection from PR/branch/commit metadata. Workflow permissions narrowed to contents: read (ci.yml:9-10).",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-supply",
+        "reviewed_paths": [
+          "package.json",
+          "package-lock.json",
+          "scripts/copy-wasm.mjs",
+          "sbom/frontend.cdx.json",
+          "scripts/sbom-normalize.mjs"
+        ],
+        "invariant": "Dependencies resolve to pinned, integrity-checked registry tarballs; install scripts do not fetch mutable content",
+        "method": "source",
+        "result": "All package.json versions are exact. lockfileVersion 3; 263 resolved entries all from https://registry.npmjs.org with 263 integrity hashes; no git/tarball/file URLs. Install scripts: root postinstall (copy-wasm.mjs copies node_modules/@mediapipe/tasks-vision/wasm locally, no network) and optional dev-only fsevents/libxmljs2. SBOM normalization strips only the npm tool entry and distribution hashes; integrity remains enforced by the lockfile under npm ci. No unbound input found.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-supply",
+        "reviewed_paths": [
+          "scripts/fetch-models.sh",
+          "public/models/blaze_face_short_range.tflite",
+          "src/editor/detect.ts"
+        ],
+        "invariant": "Model/WASM served to the browser come from reviewed, same-origin assets",
+        "method": "source",
+        "result": "Model is committed under public/models and loaded same-origin (detect.ts:23-25); WASM copied from the pinned npm package. fetch-models.sh pulls a 'latest' URL without checksum, but it is a manual developer script whose output is committed and reviewed; CI never runs it. Hardening only.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "photo-guard-fe:ci.yml:deploy-self-hosted-runner-reachable-from-pull_request"
+    ],
+    "unresolved": [],
+    "_hunter": "h-fe-supply",
+    "_hardening": [
+      "ci.yml:16,19,33,46 use mutable action tags (@v4) and ci.yml:29 a mutable container tag (gitleaks:v8.24.3); pin by commit SHA / image digest.",
+      "ci.yml:29 mounts the workspace read-write into the third-party gitleaks container (running as root) before `npm run build`, with checkout's persisted GITHUB_TOKEN in .git/config; mount it :ro and set persist-credentials: false so a compromised image cannot alter the deployed dist.",
+      "npm audit (ci.yml:27) runs after npm ci has already executed dependency install scripts; consider `npm ci --ignore-scripts` plus an explicit copy-wasm step.",
+      "scripts/fetch-models.sh downloads a 'latest' model URL without a pinned checksum; add an expected sha256 check.",
+      "README.md deploy section (main push -> rsync) is stale relative to ci.yml (workflow_dispatch -> push-fe.sh)."
+    ],
+    "_decisions": {
+      "photo-guard-fe:ci.yml:deploy-self-hosted-runner-reachable-from-pull_request": "needs_validation (v-fe-1)"
+    }
+  },
+  {
+    "coverage_id": ".github%2Fworkflows%2Fci.yml%23uses%20actions%2F%2A%40v4%3B%20ghcr.io%2Fgitleaks%2Fgitleaks%3Av8.24.3::.github%2Fworkflows%2Fci.yml%23build%20and%20deploy%20job%20third-party%20inputs::.github%2Fworkflows%23build-deploy-jobs::SUPPLY-CHAIN-AND-RELEASE.md%23Build-to-promotion%20substitution",
+    "canonical_refs": {
+      "surface": ".github/workflows/ci.yml#uses actions/*@v4; ghcr.io/gitleaks/gitleaks:v8.24.3",
+      "boundary": ".github/workflows/ci.yml#build and deploy job third-party inputs",
+      "subsystem": ".github/workflows#build-deploy-jobs",
+      "attack_class": "SUPPLY-CHAIN-AND-RELEASE.md#Build-to-promotion substitution"
+    },
+    "surface": "Third-party GitHub Actions and gitleaks container referenced by mutable tags",
+    "boundary": "Third-party tag contents flowing into dist and the deploy runner",
+    "subsystem": "CI/CD build and deploy jobs",
+    "attack_class": "Build-to-promotion substitution",
+    "starting_paths": [
+      ".github/workflows/ci.yml",
+      "package.json"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "SUPPLY-CHAIN-AND-RELEASE.md#Build-to-promotion substitution",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Mutable and unbound build inputs",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Universal moves",
+      "SUPPLY-CHAIN-AND-RELEASE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "Boundary is CI build inputs, not browser code."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "Runner host infrastructure is not in this repo."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "No data store crosses this boundary."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe TypeScript."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app or local IPC."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 2,
+    "status": "candidate",
+    "agent_id": "h-fe-tags",
+    "reviewed_paths": [
+      ".github/workflows/ci.yml",
+      ".gitignore",
+      "package.json"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-fe-tags",
+        "reviewed_paths": [
+          ".github/workflows/ci.yml",
+          "package.json",
+          ".gitignore"
+        ],
+        "invariant": "The tree that lint/test/audit verified must be the same tree that npm run build turns into dist, and no third-party mutable-tag content may write into that tree between verification and build",
+        "method": "source",
+        "result": "ci.yml:29 runs the third-party container ghcr.io/gitleaks/gitleaks:v8.24.3 (mutable tag, no @sha256 digest) with the whole workspace bind-mounted read-write (-v \"$PWD:/repo\", no :ro). It runs after npm ci/lint/test/audit (23-27) and before npm run build (32). The only integrity gate after the container is git diff --exit-code -- sbom/ (31), which ignores src/, node_modules/ and gitignored public/mediapipe/. A substituted image can therefore alter build inputs that flow into the dist artifact (33-37) deployed by the self-hosted job (46-55). Image mutability and publisher control are not source-visible.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-tags",
+        "reviewed_paths": [
+          ".github/workflows/ci.yml"
+        ],
+        "invariant": "The deploy job must consume only the dist artifact produced by the build job of the same run on a protected ref, not an artifact selectable by name from another (e.g. pull_request) run",
+        "method": "source",
+        "result": "Deploy is gated to workflow_dispatch on refs/heads/main (42) with needs: build (41). actions/download-artifact@v4 without run-id/github-token resolves the name dist only within the current run, so a PR run's artifact cannot be substituted. No cross-run substitution path found.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-tags",
+        "reviewed_paths": [
+          ".github/workflows/ci.yml"
+        ],
+        "invariant": "Actions referenced by tag in build/deploy jobs must not come from a lower-trust writer",
+        "method": "source",
+        "result": "All uses: references are GitHub-owned actions/* at @v4 (checkout, setup-node, upload-artifact, download-artifact). Their tag writer is the platform operator the workflow already trusts, and no third-party action is used. Not a finding; SHA pinning is hardening only. download-artifact@v4 runs on the self-hosted deploy runner that holds the SSH deploy credential.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "photo-guard-fe:ci.yml:gitleaks-mutable-tag-rw-workspace-before-build"
+    ],
+    "unresolved": [],
+    "_hunter": "h-fe-tags",
+    "_source": "final-clean critic wave 1",
+    "_hardening": [
+      "Pin actions/checkout, actions/setup-node, actions/upload-artifact and actions/download-artifact to full commit SHAs; download-artifact executes on the self-hosted deploy runner that holds the backend SSH credential.",
+      "Set persist-credentials: false on actions/checkout so the GITHUB_TOKEN is not left in .git/config inside the directory mounted into third-party containers.",
+      "Record a sha256 of the dist tarball in the build job and verify it in the deploy job before piping it to push-fe.sh, so the deployed bytes are bound to the built artifact."
+    ],
+    "_decisions": {
+      "photo-guard-fe:ci.yml:gitleaks-mutable-tag-rw-workspace-before-build": "needs_validation (v-fe-2)"
+    }
+  },
+  {
+    "coverage_id": "index.html%23framing%20of%20session%20SPA::src%2Fpages%2FSessionPage.tsx%23state-changing%20controls%20under%20framing::src%2FApp.tsx%23session-bootstrap::CLIENT-SIDE.md%23Clickjacking",
+    "canonical_refs": {
+      "surface": "index.html#framing of session SPA",
+      "boundary": "src/pages/SessionPage.tsx#state-changing controls under framing",
+      "subsystem": "src/App.tsx#session-bootstrap",
+      "attack_class": "CLIENT-SIDE.md#Clickjacking"
+    },
+    "surface": "Framing of the session SPA by arbitrary web origins",
+    "boundary": "UI isolation of state-changing session actions from a cross-origin embedder",
+    "subsystem": "Session page / bootstrap",
+    "attack_class": "Clickjacking",
+    "starting_paths": [
+      "index.html",
+      "src/main.tsx",
+      "src/App.tsx",
+      "src/pages/SessionPage.tsx",
+      "src/token.ts"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "CLIENT-SIDE.md#Clickjacking",
+      "CLIENT-SIDE.md#Window and opener state disclosure",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLIENT-SIDE.md#Universal moves",
+      "CLIENT-SIDE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "Runtime browser boundary, not build or release."
+      },
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "Server-side headers audited in photo-guard-be run (frame-ancestors/XFO configured there)."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "No data store crosses this boundary."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe TypeScript."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app or local IPC."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 2,
+    "status": "covered",
+    "agent_id": "h-fe-frame",
+    "reviewed_paths": [
+      "index.html",
+      "src/App.tsx",
+      "src/api/client.ts",
+      "src/main.tsx",
+      "src/pages/SessionPage.tsx",
+      "src/token.ts",
+      "vite.config.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-fe-frame",
+        "reviewed_paths": [
+          "index.html",
+          "src/main.tsx",
+          "src/App.tsx",
+          "src/token.ts",
+          "src/api/client.ts"
+        ],
+        "invariant": "A cross-origin embedder must not be able to drive a victim teacher's session actions through a framed SPA (clickjacking requires ambient victim authority in the framed document).",
+        "method": "source",
+        "result": "The SPA has no ambient authority: the only credential is the session token parsed from the URL fragment (src/token.ts:2-4, src/main.tsx:7-8) and held in memory; API calls send X-Session-Token with credentials:'omit' (src/api/client.ts:44) and no cookie/localStorage/sessionStorage is read. A framing origin must itself place a valid st_ token in the iframe src; without it App renders only a static notice (src/App.tsx:6-16). An embedder that already holds the victim's token can call the API directly, so framing confers no additional capability. A malicious token holder framing their own session only obtains what any attacker-hosted upload page could, and the upload is the masked JPEG to the token's own session. No victim-session state-changing action is reachable via framing.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-frame",
+        "reviewed_paths": [
+          "src/pages/SessionPage.tsx",
+          "vite.config.ts"
+        ],
+        "invariant": "Window/opener relationships and navigation from a framed or opened SPA must not let an attacker-controlled page influence a privileged navigation or read protected state.",
+        "method": "source",
+        "result": "SessionPage never calls window.open, reads window.opener/parent/top/name, or uses postMessage; goBack (src/pages/SessionPage.tsx:24-26) navigates the SPA's own browsing context via location.assign to the BE-supplied return_url (return_url validation is peer-owned). The token is stripped from the URL before render, so a cross-origin opener/embedder observing navigation does not see it beyond what it supplied. No framing-defense headers are defined in this repo (index.html has no CSP meta; vite.config.ts only proxies /api); production frame-ancestors/X-Frame-Options are owned by the BE run.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-fe-frame",
+    "_source": "final-clean critic wave 1",
+    "_hardening": [
+      "The FE contains no frame-ancestors/X-Frame-Options or frame-busting of its own (index.html, vite.config.ts); framing protection depends entirely on BE nginx/Caddy headers audited in photo-guard-be/run-1. Since the SPA carries no ambient credential this is defense-in-depth only; ensure the BE emits frame-ancestors 'none' for the SPA document and the comment at src/pages/SessionPage.tsx:23 ('iframe not supported') matches deployed headers."
+    ]
+  },
+  {
+    "coverage_id": "repo%23fe::repo%23fe-obvious::repo%23fe-all::ATTACK-CLASSES.md%23Obvious%20things",
+    "canonical_refs": {
+      "surface": "repo#fe",
+      "boundary": "repo#fe-obvious",
+      "subsystem": "repo#fe-all",
+      "attack_class": "ATTACK-CLASSES.md#Obvious things"
+    },
+    "surface": "Whole frontend",
+    "boundary": "Basic exposures",
+    "subsystem": "All frontend",
+    "attack_class": "Obvious things",
+    "starting_paths": [
+      "src",
+      "public",
+      "scripts",
+      "docs",
+      ".github",
+      "index.html",
+      "editor-demo.html",
+      "package.json",
+      "vite.config.ts",
+      ".gitignore",
+      "CLAUDE.md",
+      "README.md"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Obvious things",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-fe-supply",
+    "reviewed_paths": [
+      ".github/workflows/ci.yml",
+      ".gitignore",
+      "CLAUDE.md",
+      "README.md",
+      "docs",
+      "editor-demo.html",
+      "index.html",
+      "package.json",
+      "public",
+      "scripts",
+      "src",
+      "src/api/mock.ts",
+      "src/main.tsx",
+      "vite.config.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-fe-supply",
+        "reviewed_paths": [
+          "src",
+          "scripts",
+          "docs",
+          "editor-demo.html",
+          "index.html",
+          ".github/workflows/ci.yml",
+          "CLAUDE.md",
+          "README.md"
+        ],
+        "invariant": "No hardcoded secrets, credentials, keys, or security-relevant TODOs in tree or history",
+        "method": "source",
+        "result": "Grep for password/secret/apikey/bearer/BEGIN/ghp_/AKIA/TODO/FIXME/HACK across the working tree and non-binary git history (21 commits) found no secrets; only a removed historical login() API signature and a performance TODO (detect.ts:31, Web Worker). No .env/.pem/.key/credential files ever committed. CI runs gitleaks over history.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-supply",
+        "reviewed_paths": [
+          "src/main.tsx",
+          "src/api/mock.ts",
+          "vite.config.ts",
+          "public"
+        ],
+        "invariant": "Dev mock session mode and non-build pages (editor-demo.html, docs/prototype) are absent from the production bundle",
+        "method": "local",
+        "result": "main.tsx:11 gates #/dev behind import.meta.env.DEV with a constant dynamic import. Sandboxed `npx vite build` (exit 0) produced dist with only index.html, assets/index-*.js/css, favicon.svg, icons.svg, models, robots.txt; grep for s_dev/installMock/mock partner name in dist returned NO_MOCK_IN_DIST. editor-demo.html and docs/prototype are not emitted.",
+        "artifact": "agents/h-fe-supply/artifacts/check-1.txt"
+      },
+      {
+        "agent_id": "h-fe-supply",
+        "reviewed_paths": [
+          ".gitignore",
+          "package.json"
+        ],
+        "invariant": "No eval/Function/dynamic import with input, no permissive CORS/cookies, gitignore covers local config, dependencies pinned",
+        "method": "source",
+        "result": "No eval, new Function, or child_process in shipped src (child_process only in dev-only scripts/eval-faces.mjs with fixed args). Only dynamic import is the constant './api/mock' under DEV. No cookies (credentials:'omit'); CORS/TLS/headers are served by the BE (out of repo). Return-URL redirect is peer-owned (goBack unit). .gitignore covers *.local, node_modules, dist, logs; no .env files exist. Dependencies pinned exactly with lockfile and CI npm audit --audit-level=high.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-fe-supply",
+    "_hardening": [
+      "ci.yml:16,19,33,46 use mutable action tags (@v4) and ci.yml:29 a mutable container tag (gitleaks:v8.24.3); pin by commit SHA / image digest.",
+      "ci.yml:29 mounts the workspace read-write into the third-party gitleaks container (running as root) before `npm run build`, with checkout's persisted GITHUB_TOKEN in .git/config; mount it :ro and set persist-credentials: false so a compromised image cannot alter the deployed dist.",
+      "npm audit (ci.yml:27) runs after npm ci has already executed dependency install scripts; consider `npm ci --ignore-scripts` plus an explicit copy-wasm step.",
+      "scripts/fetch-models.sh downloads a 'latest' model URL without a pinned checksum; add an expected sha256 check.",
+      "README.md deploy section (main push -> rsync) is stale relative to ci.yml (workflow_dispatch -> push-fe.sh)."
+    ]
+  },
+  {
+    "coverage_id": "repo%23fe::repo%23fe-wildcard::repo%23fe-all::ATTACK-CLASSES.md%23Wildcard",
+    "canonical_refs": {
+      "surface": "repo#fe",
+      "boundary": "repo#fe-wildcard",
+      "subsystem": "repo#fe-all",
+      "attack_class": "ATTACK-CLASSES.md#Wildcard"
+    },
+    "surface": "Whole frontend",
+    "boundary": "Unassigned anomalies",
+    "subsystem": "All frontend",
+    "attack_class": "Wildcard",
+    "starting_paths": [
+      "src",
+      "editor-demo.html",
+      "docs/prototype",
+      "scripts"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Wildcard",
+    "selected_companion_blocks": [],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-fe-wild",
+    "reviewed_paths": [
+      "docs/prototype/photo-guard.html",
+      "editor-demo.html",
+      "index.html",
+      "scripts/copy-wasm.mjs",
+      "scripts/eval-faces.mjs",
+      "scripts/fetch-models.sh",
+      "scripts/sbom-normalize.mjs",
+      "src/api/client.ts",
+      "src/api/mock.ts",
+      "src/components/EditorView.tsx",
+      "src/components/Notice.tsx",
+      "src/components/childLabel.ts",
+      "src/components/consentLabel.ts",
+      "src/editor/detect.ts",
+      "src/editor/geometry.ts",
+      "src/editor/index.ts",
+      "src/editor/mosaic.ts",
+      "src/editor/text.ts",
+      "src/main.tsx",
+      "src/pages/SessionPage.tsx",
+      "src/token.ts",
+      "vite.config.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-fe-wild",
+        "reviewed_paths": [
+          "src/main.tsx",
+          "src/api/mock.ts",
+          "vite.config.ts",
+          "index.html",
+          "editor-demo.html",
+          "docs/prototype/photo-guard.html"
+        ],
+        "invariant": "Experimental/dev-only code (the #/dev mock session that replaces api.complete with window.open of the masked blob, editor-demo.html, and the docs/prototype page with location.hash -> querySelector and innerHTML templating) must not ship in the production bundle reachable by arbitrary web origins.",
+        "method": "local",
+        "result": "In the sandbox, npx vite build exited 0. dist contains only index.html, one JS bundle, one CSS file, favicon/icons, robots.txt and the model files. Grepping dist for installMock, s_dev, the mock partner name, docs/prototype and editor-demo found nothing. The import.meta.env.DEV gate at src/main.tsx:11 removes the dynamic mock import, and vite.config.ts uses only the default index.html input, so the demo and prototype pages are not deployed. Their hash-selector and innerHTML code (docs/prototype/photo-guard.html:511,608-615) uses only hard-coded data and only clicks existing elements.",
+        "artifact": "agents/h-fe-wild/artifacts/check-1.txt"
+      },
+      {
+        "agent_id": "h-fe-wild",
+        "reviewed_paths": [
+          "src/pages/SessionPage.tsx",
+          "src/api/client.ts",
+          "src/token.ts"
+        ],
+        "invariant": "Fallback and odd-input paths of the session flow must fail closed: an unparseable expires_at, a non-JSON body on a 2xx or error response, an unknown result value, a clock-skewed countdown, and the 422 retry path.",
+        "method": "source",
+        "result": "Date.parse(NaN) makes secondsLeft return 0 (SessionPage.tsx:69, using Math.max(0,NaN)||0), so the session ends immediately (fails closed). A non-JSON error body falls back to the default ApiError (client.ts:47-56). A non-JSON 2xx body throws a SyntaxError, which is handled by the generic fallback message. An unknown result value renders an empty notice and does not auto-redirect (the redirect at :137 requires delivered). Client clock skew only changes the UI countdown; the BE enforces expiry. The 422 path clears revealed, which leaves more of the photo masked. None of these paths widens exposure or navigation.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-wild",
+        "reviewed_paths": [
+          "src/editor/index.ts",
+          "src/editor/geometry.ts",
+          "src/editor/mosaic.ts",
+          "src/editor/detect.ts",
+          "src/editor/text.ts",
+          "src/components/EditorView.tsx",
+          "src/components/childLabel.ts",
+          "src/components/consentLabel.ts",
+          "src/components/Notice.tsx"
+        ],
+        "invariant": "Mixed or half-finished editor features (the text-detection stub, the GPU-to-CPU detector fallback, the shared module-level mosaic canvas, custom event names that collide with native ones ('error' and 'change'), the open shadow root) must not leak original pixels or face coordinates off-device or let a foreign event drive state.",
+        "method": "source",
+        "result": "detectTextRegions is a stub that always returns [], and TEXT_DETECTION is 'manual-only'. The detector fallback only switches the delegate, and the model and WASM load from same-origin BASE_URL paths (detect.ts:23-27). The CustomEvents 'error' and 'change' are dispatched on a host element that has no light-DOM children, and the shadow DOM has no form controls, so no native event of the same name reaches the EditorView listeners. The open shadow root exposes only #screen, the rendered masked view canvas, to same-origin script. The original #work canvas is in a private field. Nothing in the editor calls fetch, storage, or postMessage. No off-device path was found.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-wild",
+        "reviewed_paths": [
+          "scripts/eval-faces.mjs",
+          "scripts/copy-wasm.mjs",
+          "scripts/fetch-models.sh",
+          "scripts/sbom-normalize.mjs"
+        ],
+        "invariant": "Developer scripts outside the CI-owned install path must not run in production or expose a privileged interface beyond the developer's own machine.",
+        "method": "source",
+        "result": "eval-faces.mjs is a manual, macOS-only evaluation harness. It starts a vite dev server on localhost:5199 and headless Chrome with remote debugging on fixed port 9444 and the profile /tmp/pg-eval-chrome. It is not referenced by package.json scripts or CI, and it only loads the committed sample photos. sbom-normalize.mjs only rewrites the local SBOM file. copy-wasm.mjs and fetch-models.sh belong to the supply-chain peer unit and were not assessed beyond confirming they have no runtime role. Git history (21 commits) contains no committed secrets: matches for password/secret/key names are only form fields and a secrets.DEPLOY_SSH_KEY reference. Removed code is the legacy login/album SPA, which is not in the current build.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-fe-wild",
+    "_hardening": [
+      "src/editor/index.ts:212-222 #applyMasks draws manual and text masks after the face mosaics, and each mask call re-samples the ORIGINAL #work pixels (mosaic.ts:513). A manual mask that the teacher draws over part of an unrevealed face therefore replaces that face's coarse block (max(12, side/6) of the expanded box, geometry.ts:20-22) with the mask's own, possibly finer, block size. This weakens the documented 'face becomes at most 6x6 blocks' guarantee exactly where the teacher meant to add protection. Suggested fix: sample masks from the already-masked #view, or use max(mask block, overlapping face block). This is the teacher's own action with no lower-trust principal, so it is reported as hardening for the peer business-logic unit (photo load, mask and export).",
+      "In the pick step the badge's remove button (src/editor/index.ts:245-247, visible whenever tool != 'mask') and the 'not a face' remove make a face fully unmasked in the export. That face then appears in no exposed_child_ids, so the BE consent rules cannot see it. This is noted for the peer business-logic unit; consider a confirmation step, or keeping removed regions masked until review.",
+      "scripts/eval-faces.mjs:31-34 starts Chrome with --remote-debugging-port=9444 and a fixed shared /tmp profile. It is developer-only, but any local process can drive that browser while the script runs. Prefer --remote-debugging-pipe or a random port with a private mkdtemp profile."
+    ]
+  },
+  {
+    "coverage_id": "src%2Feditor%2Findex.ts%23export::src%2Fapi%2Fclient.ts%23complete::src%2Feditor::ATTACK-CLASSES.md%23Business%20logic",
+    "canonical_refs": {
+      "surface": "src/editor/index.ts#export",
+      "boundary": "src/api/client.ts#complete",
+      "subsystem": "src/editor",
+      "attack_class": "ATTACK-CLASSES.md#Business logic"
+    },
+    "surface": "Photo load, mask and export",
+    "boundary": "Original photo and face data stay on device",
+    "subsystem": "Editor pipeline",
+    "attack_class": "Business logic",
+    "starting_paths": [
+      "src/editor",
+      "src/pages/SessionPage.tsx",
+      "src/api/client.ts",
+      "src/components/EditorView.tsx"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Business logic",
+    "selected_companion_blocks": [
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Analytics, logs, traces, and diagnostics as alternate readers",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Universal moves",
+      "DATA-ISOLATION-AND-LIFECYCLE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLIENT-SIDE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLIENT-SIDE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-fe-privacy",
+    "reviewed_paths": [
+      "src/api/client.ts",
+      "src/api/mock.ts",
+      "src/components/EditorView.tsx",
+      "src/editor/geometry.ts",
+      "src/editor/index.ts",
+      "src/editor/mosaic.ts",
+      "src/main.tsx",
+      "src/pages/SessionPage.tsx"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-fe-privacy",
+        "reviewed_paths": [
+          "src/editor/index.ts",
+          "src/editor/mosaic.ts",
+          "src/editor/geometry.ts"
+        ],
+        "invariant": "Only the masked canvas (#view) is exported; masking is computed from original pixels and every non-revealed face plus every manual mask is pixel-destroyed before export, with no metadata carried.",
+        "method": "source",
+        "result": "exportJpeg (src/editor/index.ts:185-190) calls #view.toBlob('image/jpeg'), so no EXIF/GPS is carried. #applyMasks (:212-223) redraws #work and then mosaics every face not in #revealed (box expanded 25% and clipped) and every mask, sampling from #work. mosaic.ts downsamples to block = max(12, long side/6), giving at most about 6x6 averaged blocks, and upscales with smoothing off, so it cannot be reversed. The rounded clip still covers the corners of the unexpanded face box (radius 0.4*min falls inside them). Badges and rings are DOM overlay only and are not in the export.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-privacy",
+        "reviewed_paths": [
+          "src/api/client.ts",
+          "src/pages/SessionPage.tsx",
+          "src/api/mock.ts",
+          "src/main.tsx"
+        ],
+        "invariant": "Original photo, face coordinates and mask geometry never leave the browser through upload, logging, storage or other side channels.",
+        "method": "source",
+        "result": "The only network sink is fetch in src/api/client.ts:44. complete() (:66-74) sends only the exported Blob, mode, exposed_child_ids and two booleans. The src tree has no console, sendBeacon, storage or postMessage use except src/api/mock.ts:23, which is DEV-only: it is loaded through the import.meta.env.DEV dynamic import in src/main.tsx:11-14 and logs only the mode, child ids and byte size. The File is passed only to createImageBitmap.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-privacy",
+        "reviewed_paths": [
+          "src/pages/SessionPage.tsx",
+          "src/components/EditorView.tsx",
+          "src/editor/index.ts"
+        ],
+        "invariant": "Workflow state machine cannot reach upload with unmasked faces that are not selected or not consented (skip steps, back navigation, face removal, 422 retry, photo restart).",
+        "method": "source",
+        "result": "Upload happens only through submit in the confirm step, and confirm is reached only through goConfirm from pick. In individual mode goConfirm is disabled until selectedFace and selectedChild are both set (SessionPage.tsx:623), and the export then reveals only the selected face. The reveal-all view during pick is never exported. In group mode the reveal toggle is disabled unless the assigned child's consent is granted (:555), and reassigning a child clears that face's reveal (:525-529). onEditorChange (:192-203) removes deleted face ids from assign, revealed and selectedFace. The 422 path clears revealed, which errs toward masking. pickFile resets assign and revealed after each load, and a failed load returns to start with no route to confirm. The editor's setRevealed keeps only known face ids. No path to more exposure was found.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-fe-privacy",
+    "_hardening": [
+      "src/pages/SessionPage.tsx:253: submit() exports the canvas again at send time instead of uploading the Blob shown in the confirm preview (goConfirm :221-222). The pick-step reveal toggles and selects are not disabled while busy, so a toggle made during the goConfirm toBlob await can make the uploaded image differ from the previewed one. This is the teacher's own action and the confirm text reflects the current state, so it is not a finding. Keeping the preview Blob and uploading it would bind consent to the exact pixels reviewed.",
+      "src/editor/index.ts:119-131: load() calls reset(), draws the original and sets #loaded=true before face detection. If detectFaces rejects, #loaded stays true with zero faces, so #view holds the unmasked original and a host that calls exportJpeg() would get it. SessionPage cannot reach export after a failed load, but the editor is meant to be embedded in partner apps (CLAUDE.md). Set #loaded only after detection succeeds, or call reset() in the catch block.",
+      "src/editor/geometry.ts:105-107: nextFaceId uses max(current ids)+1, so removing the face with the highest id and then adding a face reuses that id. This contradicts the comment and src/editor/README.md:96 ('removed numbers are not reused'). Currently harmless because onEditorChange removes the deleted id from assign and revealed, but a separate monotonic counter would remove this dependency."
+    ]
+  },
+  {
+    "coverage_id": "src%2Fpages%2FSessionPage.tsx%23goBack::src%2Fpages%2FSessionPage.tsx%23goBack::src%2Fpages%2FSessionPage.tsx::CLIENT-SIDE.md%23Client-side%20navigation%20confusion",
+    "canonical_refs": {
+      "surface": "src/pages/SessionPage.tsx#goBack",
+      "boundary": "src/pages/SessionPage.tsx#goBack",
+      "subsystem": "src/pages/SessionPage.tsx",
+      "attack_class": "CLIENT-SIDE.md#Client-side navigation confusion"
+    },
+    "surface": "Return URL navigation",
+    "boundary": "http(s) scheme check before navigation",
+    "subsystem": "Session page",
+    "attack_class": "Client-side navigation confusion",
+    "starting_paths": [
+      "src/pages/SessionPage.tsx",
+      "src/api/client.ts"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "CLIENT-SIDE.md#Client-side navigation confusion",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLIENT-SIDE.md#Universal moves",
+      "CLIENT-SIDE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-fe-client",
+    "reviewed_paths": [
+      "src/api/client.ts",
+      "src/pages/SessionPage.tsx"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-fe-client",
+        "reviewed_paths": [
+          "src/pages/SessionPage.tsx",
+          "src/api/client.ts"
+        ],
+        "invariant": "Every navigation sink driven by a server-provided return_url (Ended button :59, auto-redirect after delivered :138, cancel :277, done button :701, ended phase from ApiError.returnUrl :36/:244) passes through goBack (:24-26), which only calls location.assign when the string matches the anchored, case-sensitive /^https?:\\/\\//; no other location/window.open/href sink consumes return_url.",
+        "method": "source",
+        "result": "All five return_url consumers route through goBack; client.ts:79 only accepts string return_url; no anchor href, window.open or location.href assignment exists in production code (window.open only in DEV-only src/api/mock.ts). Destination host policy (partner-registered return_url) is enforced server-side, consistent with the hosted-checkout baseline.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-client",
+        "reviewed_paths": [
+          "src/pages/SessionPage.tsx"
+        ],
+        "invariant": "The goBack regex cannot be satisfied by a string that the WHATWG URL parser resolves to an executable (javascript:/data:) scheme.",
+        "method": "local",
+        "result": "Regex extracted from source and evaluated against javascript:, leading space/tab/NUL, uppercase, embedded newline, data:, protocol-relative and malformed inputs: only strings beginning with literal http(s):// pass; every passing string parses as https: or is invalid (location.assign would throw). Rejected cases fail closed (no navigation).",
+        "artifact": "agents/h-fe-client/artifacts/check-1.txt"
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-fe-client",
+    "_hardening": [
+      "src/main.tsx:12 strips the fragment only when parseSessionToken succeeds; a malformed but token-bearing fragment (e.g. '#/s/st_<token>?x') is left in the address bar and history. Consider stripping any '#/s/' fragment unconditionally.",
+      "The original navigation URL containing the fragment token may already be recorded in browser global history before replaceState runs; the token's short session lifetime and single-use completion bound this, but it depends on BE expiry enforcement.",
+      "goBack silently does nothing for non-http(s) return_url; consider logging or showing a fallback message, and optionally requiring https: only via new URL(url).protocol rather than a regex."
+    ]
+  },
+  {
+    "coverage_id": "src%2Fpages%2FSessionPage.tsx%23render::src%2Feditor%2Findex.ts%23PhotoGuardEditor::src%2Feditor::CLIENT-SIDE.md%23DOM-based%20XSS",
+    "canonical_refs": {
+      "surface": "src/pages/SessionPage.tsx#render",
+      "boundary": "src/editor/index.ts#PhotoGuardEditor",
+      "subsystem": "src/editor",
+      "attack_class": "CLIENT-SIDE.md#DOM-based XSS"
+    },
+    "surface": "Rendering of server-provided strings and editor events",
+    "boundary": "React text rendering and web-component DOM APIs",
+    "subsystem": "Editor and components",
+    "attack_class": "DOM-based XSS",
+    "starting_paths": [
+      "src/pages/SessionPage.tsx",
+      "src/components",
+      "src/editor",
+      "editor-demo.html",
+      "docs/prototype/photo-guard.html"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "CLIENT-SIDE.md#DOM-based XSS",
+      "CLIENT-SIDE.md#Prototype pollution and gadget chain",
+      "CLIENT-SIDE.md#DOM clobbering",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLIENT-SIDE.md#Universal moves",
+      "CLIENT-SIDE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-fe-client",
+    "reviewed_paths": [
+      "docs/prototype/photo-guard.html",
+      "editor-demo.html",
+      "src/components/EditorView.tsx",
+      "src/components/Notice.tsx",
+      "src/components/childLabel.ts",
+      "src/components/consentLabel.ts",
+      "src/editor/index.ts",
+      "src/pages/SessionPage.tsx"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-fe-client",
+        "reviewed_paths": [
+          "src/pages/SessionPage.tsx",
+          "src/components/EditorView.tsx",
+          "src/components/Notice.tsx",
+          "src/components/childLabel.ts",
+          "src/components/consentLabel.ts"
+        ],
+        "invariant": "Partner/BE-controlled strings (partner_name, class_name, child names, error message) reach the DOM only through React text interpolation, with no dangerouslySetInnerHTML, href, or attribute escape hatch.",
+        "method": "source",
+        "result": "Rendering at SessionPage.tsx:304,319,540,608 and Notice.tsx uses JSX text children; childLabels builds plain strings; consentLabel maps an enum to constants; the only src attribute is a locally created blob: URL from the masked export (:222,:429). No dangerouslySetInnerHTML anywhere in src.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-client",
+        "reviewed_paths": [
+          "src/editor/index.ts"
+        ],
+        "invariant": "The editor web component builds its shadow DOM with safe DOM APIs and its events carry no string later used in an executing sink.",
+        "method": "source",
+        "result": "Overlay built with createElement/textContent/setAttribute(aria-label with numeric index)/dataset of numeric ids; CSS via style.textContent of a constant; face-click/change/error event details are consumed by EditorView as numbers/arrays and an error message rendered as React text. attributeChangedCallback whitelists tool values. No innerHTML.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-client",
+        "reviewed_paths": [
+          "editor-demo.html",
+          "docs/prototype/photo-guard.html"
+        ],
+        "invariant": "Non-build pages do not route location/referrer/name/message data into innerHTML or string-evaluating sinks; no prototype-pollution or DOM-clobbering gadget exists.",
+        "method": "source",
+        "result": "editor-demo.html uses textContent and createElement only. photo-guard.html innerHTML templates interpolate only hard-coded constants (CHILDREN, V, numeric ids); location.hash flows only into querySelector selectors and .click() on pre-existing elements (selector injection can at most throw or click an existing static control), not into markup. No recursive merge/path assignment over attacker keys; no attacker-controlled markup in which id/name could clobber. Neither page is a Vite build input or in public/.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-fe-client",
+    "_hardening": [
+      "src/main.tsx:12 strips the fragment only when parseSessionToken succeeds; a malformed but token-bearing fragment (e.g. '#/s/st_<token>?x') is left in the address bar and history. Consider stripping any '#/s/' fragment unconditionally.",
+      "The original navigation URL containing the fragment token may already be recorded in browser global history before replaceState runs; the token's short session lifetime and single-use completion bound this, but it depends on BE expiry enforcement.",
+      "goBack silently does nothing for non-http(s) return_url; consider logging or showing a fallback message, and optionally requiring https: only via new URL(url).protocol rather than a regex."
+    ]
+  },
+  {
+    "coverage_id": "src%2Ftoken.ts%23readToken::src%2Fmain.tsx%23replaceState::src%2Fmain.tsx::CLIENT-SIDE.md%23Browser-storage%20disclosure%20and%20stale%20authorization",
+    "canonical_refs": {
+      "surface": "src/token.ts#readToken",
+      "boundary": "src/main.tsx#replaceState",
+      "subsystem": "src/main.tsx",
+      "attack_class": "CLIENT-SIDE.md#Browser-storage disclosure and stale authorization"
+    },
+    "surface": "Fragment token intake",
+    "boundary": "Token memory-only handling",
+    "subsystem": "Session bootstrap",
+    "attack_class": "Browser-storage disclosure and stale authorization",
+    "starting_paths": [
+      "src/token.ts",
+      "src/main.tsx",
+      "src/api/client.ts",
+      "src/api/mock.ts",
+      "src/App.tsx",
+      "index.html",
+      "vite.config.ts"
+    ],
+    "ordinary_attack_class_block": null,
+    "selected_companion_blocks": [
+      "CLIENT-SIDE.md#Browser-storage disclosure and stale authorization",
+      "CLIENT-SIDE.md#Window and opener state disclosure",
+      "CLIENT-SIDE.md#XS-Leaks and cross-origin state oracles",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLIENT-SIDE.md#Universal moves",
+      "CLIENT-SIDE.md#Validation rules"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+        "reason": "This unit's boundary does not cross the WEB-PROTOCOL-AND-AUTH domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "DATA-ISOLATION-AND-LIFECYCLE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the DATA-ISOLATION-AND-LIFECYCLE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+        "reason": "This unit's boundary does not cross the RESOURCE-EXHAUSTION-AND-AVAILABILITY domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+        "reason": "This unit's boundary does not cross the PROTOCOLS-RPC-AND-MESSAGING domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "CLOUD-AND-DEPLOYMENT.md#Core discipline",
+        "reason": "This unit's boundary does not cross the CLOUD-AND-DEPLOYMENT domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md#Core discipline",
+        "reason": "This unit's boundary does not cross the SUPPLY-CHAIN-AND-RELEASE domain; where that domain applies to this repo it is assigned to a peer unit."
+      },
+      {
+        "block": "AI-AND-LLM.md#Core discipline",
+        "reason": "No language model participates in a trust decision in this repo."
+      },
+      {
+        "block": "MEMORY-SAFETY-AND-BINARY.md#Core discipline",
+        "reason": "Target code is memory-safe Python/TypeScript; native decoders are pinned third-party dependencies."
+      },
+      {
+        "block": "DESKTOP-MOBILE-AND-LOCAL-IPC.md#Core discipline",
+        "reason": "No native app, deep link, webview bridge, or local IPC in source."
+      }
+    ],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "h-fe-client",
+    "reviewed_paths": [
+      "src/App.tsx",
+      "src/api/client.ts",
+      "src/api/mock.ts",
+      "src/main.tsx",
+      "src/token.ts"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "h-fe-client",
+        "reviewed_paths": [
+          "src/token.ts",
+          "src/main.tsx",
+          "src/api/client.ts",
+          "src/App.tsx",
+          "src/api/mock.ts"
+        ],
+        "invariant": "The session token is read once from the fragment, removed from the URL, held only in memory, sent only as X-Session-Token to same-origin relative paths with credentials omit, and never persisted to any browser storage.",
+        "method": "source",
+        "result": "main.tsx:11-12 parses then replaceState strips the fragment; token passed as a React prop only; client.ts:70 sends it to relative /api/v1 paths with credentials:'omit'; no localStorage/sessionStorage/IndexedDB/Cache API usage anywhere in src. Reload yields the no-token screen (App.tsx). Dev mock path is gated by import.meta.env.DEV and dynamically imported. No cookie-attached cross-origin state exists for an XS-Leak predicate; no window.opener or named-window use in production code.",
+        "artifact": null
+      },
+      {
+        "agent_id": "h-fe-client",
+        "reviewed_paths": [
+          "src/token.ts"
+        ],
+        "invariant": "Token parser accepts only the strict #/s/st_<16+ url-safe chars> form.",
+        "method": "local",
+        "result": "parseSessionToken accepts the canonical form and returns null for trailing newline, appended query, short token and path suffix.",
+        "artifact": "agents/h-fe-client/artifacts/check-1.txt"
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "_hunter": "h-fe-client",
+    "_hardening": [
+      "src/main.tsx:12 strips the fragment only when parseSessionToken succeeds; a malformed but token-bearing fragment (e.g. '#/s/st_<token>?x') is left in the address bar and history. Consider stripping any '#/s/' fragment unconditionally.",
+      "The original navigation URL containing the fragment token may already be recorded in browser global history before replaceState runs; the token's short session lifetime and single-use completion bound this, but it depends on BE expiry enforcement.",
+      "goBack silently does nothing for non-http(s) return_url; consider logging or showing a fallback message, and optionally requiring https: only via new URL(url).protocol rather than a regex."
+    ]
+  }
+]

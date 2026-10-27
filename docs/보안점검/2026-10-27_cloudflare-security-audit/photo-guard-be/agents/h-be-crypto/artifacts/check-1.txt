@@ -1,0 +1,49 @@
+check-1: crypto primitive behaviour harness (h-be-crypto)
+Command: bash _sandbox/run-be-pod.sh h-be-crypto <scratch> python -c "import sys; sys.path.insert(0,'/target'); exec(open('/scratch/check1.py').read())"
+Limits: --network none (loopback only), read-only rootfs and /target, cap-drop ALL, no-new-privileges, 1 GiB mem, 1 CPU, 128 pids, 64 MiB fsize, 600 s wall. Env: HOME=/scratch PYTHONPATH=/target PG_TEST_DB=photoguard_t1 REDIS_TEST_DB=2; dummy random secrets from sandbox .env (values not recorded).
+Input (/scratch/check1.py):
+import tests.conftest  # sets dummy env from sandbox .env
+import hmac, base64
+from app.core import security as s
+from app.core.config import load_settings
+from app.core.auth import _API_KEY, _SESSION_TOKEN
+# 1 cross-purpose AAD swap rejected
+idem = s.seal_secret('{"session_token":"st_x"}', b"idem_response")
+try:
+    s.open_secret(idem); print("AAD swap: ACCEPTED (bad)")
+except ValueError: print("AAD swap: rejected")
+# 2 truncated / tampered blobs rejected, no plaintext fallback
+for blob in (b"", b"\x00"*5, idem[:12], idem[:-1]+bytes([idem[-1]^1])):
+    try: s.open_secret(blob, b"idem_response"); print("tamper: ACCEPTED (bad)")
+    except ValueError: print("tamper len=%d: rejected" % len(blob))
+# 3 nonce uniqueness
+print("nonces distinct:", len({s.seal_secret("a")[:12] for _ in range(1000)}) == 1000)
+# 4 domain separation of keyed_hash
+k = "k"*32
+print("purpose separated:", s.keyed_hash("session","x",k) != s.keyed_hash("idempotency","x",k))
+print("session hash != ratelimit hash:", s.session_token_hash("st_a") != s.keyed_hash("ratelimit","st_a",s.get_settings().session_pepper.get_secret_value()))
+# 5 settings validation
+import os
+for name, ov in [("short pepper", dict(partner_pepper="x"*31)), ("bad key b64", dict(secrets_key="!!!!")), ("16-byte key", dict(secrets_key=base64.b64encode(b"x"*16).decode()))]:
+    try: load_settings(**ov); print(name, "ACCEPTED (bad)")
+    except SystemExit as e: print(name, "->", e)
+# 6 regex anchoring
+print("api key w/ trailing newline:", bool(_API_KEY.fullmatch("pk_live_cp_0123abcd_"+"A"*43+"\n")))
+print("session token 44 chars:", bool(_SESSION_TOKEN.fullmatch("st_"+"A"*44)))
+print("SecretStr repr:", repr(s.get_settings().secrets_key))
+
+Output:
+AAD swap: rejected
+tamper len=0: rejected
+tamper len=5: rejected
+tamper len=12: rejected
+tamper len=52: rejected
+nonces distinct: True
+purpose separated: True
+session hash != ratelimit hash: True
+short pepper -> invalid settings: partner_pepper
+bad key b64 -> invalid settings: secrets_key
+16-byte key -> invalid settings: secrets_key
+api key w/ trailing newline: False
+session token 44 chars: False
+SecretStr repr: SecretStr('**********')

@@ -1,0 +1,89 @@
+COMMAND: bash _sandbox/run-be-pod.sh v-be-6 <scratch> python -m pytest -q -s -p no:cacheprovider -W ignore::DeprecationWarning /scratch/test_v6.py
+LIMITS: --network none (loopback only), read-only target export + rootfs, cap-drop ALL, 1GiB/1CPU/128 pids/600s; dummy random secrets (redacted)
+INPUT (test_v6.py):
+"""v-be-6: independent check of unkeyed mark read/transplant/strip."""
+import io
+import secrets
+
+import numpy as np
+from PIL import Image
+
+from tests.conftest import *  # noqa
+from tests.conftest import session_row
+from tests.test_trace import deliver_photo, post_trace, textured_jpeg
+from photoguard import invisible
+from photoguard.image import _luma
+
+
+def _read(photo):
+    with Image.open(io.BytesIO(photo)) as im:
+        return invisible.extract(_luma(im.convert("RGB")))
+
+
+def _embed_raw(photo, token, q=90):
+    # attacker-side: only public invisible.embed on luma, no service code path
+    with Image.open(io.BytesIO(photo)) as im:
+        px = np.asarray(im.convert("RGB"), dtype=np.float32)
+    y = px @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    d = (invisible.embed(y, token) - y).astype(np.float32)
+    out = Image.fromarray(np.clip(np.rint(px + d[..., None]), 0, 255).astype(np.uint8), "RGB")
+    b = io.BytesIO(); out.save(b, "JPEG", quality=q); return b.getvalue()
+
+
+def test_v6(partner, callback_server):
+    sid_a, photo_a = deliver_photo(partner, callback_server)
+    sid_b, photo_b = deliver_photo(partner, callback_server)
+    led_a = bytes(session_row(sid_a)["mark_token"])
+    tok, agr = _read(photo_a)
+    print("A ledger", led_a.hex(), "read", tok.hex(), "agr", round(agr, 3), "equal", tok == led_a)
+    assert tok == led_a
+    print("B genuine trace", post_trace(partner["key"], photo_b).json())
+    unrelated = textured_jpeg(seed=11)
+    print("unrelated before", post_trace(partner["key"], unrelated).json())
+    forged_u = _embed_raw(unrelated, tok)
+    r1 = post_trace(partner["key"], forged_u).json(); print("unrelated forged ->", r1)
+    forged_b = _embed_raw(photo_b, tok)
+    r2 = post_trace(partner["key"], forged_b).json(); print("B photo re-marked with A token ->", r2)
+    stripped = _embed_raw(photo_a, secrets.token_bytes(8))
+    r3 = post_trace(partner["key"], stripped).json(); print("A photo stripped ->", r3)
+    print("sid_a", sid_a, "sid_b", sid_b)
+    assert r1["found"] and r1["session_id"] == sid_a
+    assert r2["found"] and r2["session_id"] == sid_a
+    assert r3 == {"found": False}
+OUTPUT:
+partner_id=cp_4a533dc7
+api_key=<redacted>
+webhook_secret=<redacted>
+2026-10-27 03:39:30,888 INFO request id=91fb063015ed469d method=POST path=/api/v1/sessions status=201 ms=21
+2026-10-27 03:39:30,899 INFO request id=0db18db3e3274a16 method=GET path=/api/v1/session status=200 ms=9
+2026-10-27 03:39:31,702 INFO session finished session=s_63e3358135f0377e result=delivered attempts=1
+2026-10-27 03:39:31,703 INFO request id=45bf7e4d2742488a method=POST path=/api/v1/session/complete status=200 ms=730
+2026-10-27 03:39:31,711 INFO request id=31d82d17e3774a7d method=POST path=/api/v1/sessions status=201 ms=5
+2026-10-27 03:39:31,718 INFO request id=8fe3fb4558974a10 method=GET path=/api/v1/session status=200 ms=5
+2026-10-27 03:39:32,435 INFO session finished session=s_1ee5ae7c529957c3 result=delivered attempts=1
+2026-10-27 03:39:32,436 INFO request id=fe85e7ceab9e4368 method=POST path=/api/v1/session/complete status=200 ms=669
+A ledger c15d0a0c8af51813 read c15d0a0c8af51813 agr 1.0 equal True
+2026-10-27 03:39:33,135 INFO trace matched session=s_1ee5ae7c529957c3
+2026-10-27 03:39:33,136 INFO request id=12f34cb4138a433f method=POST path=/api/v1/trace status=200 ms=686
+B genuine trace {'found': True, 'session_id': 's_1ee5ae7c529957c3', 'state': 'delivered', 'mode': 'group', 'exposed_count': 1, 'confidence': 0.999, 'completed_at': '2026-10-27T03:39:32.434632+00:00'}
+2026-10-27 03:39:34,448 WARNING security_event kind=trace_not_found route=/api/v1/trace partner=cp_4a533dc7
+2026-10-27 03:39:34,448 INFO request id=9b9d5ddf812d4970 method=POST path=/api/v1/trace status=200 ms=1245
+unrelated before {'found': False}
+2026-10-27 03:39:35,177 INFO trace matched session=s_63e3358135f0377e
+2026-10-27 03:39:35,178 INFO request id=abcd2c39ee504e8d method=POST path=/api/v1/trace status=200 ms=698
+unrelated forged -> {'found': True, 'session_id': 's_63e3358135f0377e', 'state': 'delivered', 'mode': 'group', 'exposed_count': 1, 'confidence': 1.0, 'completed_at': '2026-10-27T03:39:31.701538+00:00'}
+2026-10-27 03:39:35,849 INFO trace matched session=s_63e3358135f0377e
+2026-10-27 03:39:35,849 INFO request id=6b7b83a2e2404060 method=POST path=/api/v1/trace status=200 ms=650
+B photo re-marked with A token -> {'found': True, 'session_id': 's_63e3358135f0377e', 'state': 'delivered', 'mode': 'group', 'exposed_count': 1, 'confidence': 0.998, 'completed_at': '2026-10-27T03:39:31.701538+00:00'}
+2026-10-27 03:39:36,549 WARNING security_event kind=trace_not_found route=/api/v1/trace partner=cp_4a533dc7
+2026-10-27 03:39:36,549 INFO request id=d57a482a769346b6 method=POST path=/api/v1/trace status=200 ms=669
+A photo stripped -> {'found': False}
+sid_a s_63e3358135f0377e sid_b s_1ee5ae7c529957c3
+.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 7.22s

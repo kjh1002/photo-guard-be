@@ -1,0 +1,102 @@
+# h-be-upload check-1: cross-tenant exhaustion of process-wide upload slots
+Command: bash _sandbox/run-be-pod.sh h-be-upload <scratch> python -m pytest -q -s -p no:cacheprovider -W ignore::DeprecationWarning /scratch/test_check1.py
+Sandbox limits: --network none (loopback only), read-only rootfs and /target, cap-drop ALL, no-new-privileges, 1 GiB mem, 1 CPU, 128 pids, 64 MiB fsize, 600 s wall. Env: HOME=/scratch PYTHONPATH=/target PG_TEST_DB=photoguard_t1 REDIS_TEST_DB=2. Dummy secrets only.
+Input: two test-env partners (tenantA, tenantB). tenantA opens 4 sessions and starts 4 POST /api/v1/session/complete multipart uploads that send only the first ~1.4 KB and then stall (in-process httpx ASGITransport). tenantB then sends one complete, well-formed upload. Stalls released immediately after the observation.
+Note: dummy CLI-issued key/secret lines redacted.
+---- harness ----
+"""h-be-upload check-1: one tenant's 4 slow uploads exhaust the process-wide upload slots; another tenant gets 503 BUSY."""
+from tests.conftest import *  # noqa
+import asyncio
+import json as _json
+import httpx
+from app.core import upload
+
+BOUNDARY = "hbeupload"
+
+
+def _head(fields):
+    out = b""
+    for k, v in fields.items():
+        out += f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+    out += f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="x.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode()
+    return out
+
+
+FIELDS = {"mode": "group", "exposed_child_ids": _json.dumps([]), "full_review_confirmed": "true", "no_exposed_confirmed": "true"}
+
+
+def _full_body():
+    return _head(FIELDS) + jpeg() + f"\r\n--{BOUNDARY}--\r\n".encode()
+
+
+async def _slow(release: asyncio.Event):
+    yield _head(FIELDS) + jpeg()[:1000]  # first chunk only
+    await release.wait()                 # then stall (attacker drips nothing)
+
+
+def _hdr(tok):
+    return {"Origin": ORIGIN, "X-Session-Token": tok, "Content-Type": f"multipart/form-data; boundary={BOUNDARY}"}
+
+
+async def _scenario(hog_tokens, victim_token):
+    release = asyncio.Event()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url=ORIGIN, timeout=60) as c:
+        hogs = [asyncio.create_task(c.post("/api/v1/session/complete", headers=_hdr(t), content=_slow(release)))
+                for t in hog_tokens]
+        for _ in range(200):
+            if upload._upload_slots._value == 0:
+                break
+            await asyncio.sleep(0.05)
+        print("free process upload slots while tenant A stalls 4 uploads:", upload._upload_slots._value)
+        r = await c.post("/api/v1/session/complete", headers=_hdr(victim_token), content=_full_body())
+        print("tenant B complete while hogged ->", r.status_code, r.json())
+        release.set()
+        res = await asyncio.gather(*hogs, return_exceptions=True)
+        print("tenant A hog results after release:", [getattr(x, "status_code", type(x).__name__) for x in res])
+        print("free process upload slots after release:", upload._upload_slots._value)
+        return r
+
+
+def test_cross_tenant_upload_slot_starvation():
+    a = new_partner(name="tenantA", callback="http://127.0.0.1:9/cb")
+    b = new_partner(name="tenantB", callback="http://127.0.0.1:9/cb")
+    hog_tokens = [open_session(a["key"])["session_token"] for _ in range(upload.MAX_UPLOADS)]
+    victim = open_session(b["key"])["session_token"]
+    print("MAX_UPLOADS per process =", upload.MAX_UPLOADS)
+    r = asyncio.run(_scenario(hog_tokens, victim))
+    assert r.status_code == 503 and r.json()["code"] == "BUSY"
+---- output ----
+partner_id=cp_509d9b53
+api_key=[REDACTED dummy]
+webhook_secret=[REDACTED dummy]
+partner_id=cp_fac8dda3
+api_key=[REDACTED dummy]
+webhook_secret=[REDACTED dummy]
+2026-10-26 09:00:18,197 INFO request id=7a2188d003d44f51 method=POST path=/api/v1/sessions status=201 ms=22
+2026-10-26 09:00:18,208 INFO request id=0f456a08599a46f4 method=GET path=/api/v1/session status=200 ms=9
+2026-10-26 09:00:18,216 INFO request id=495751bf09cf4d26 method=POST path=/api/v1/sessions status=201 ms=5
+2026-10-26 09:00:18,224 INFO request id=b31b2c2d5ab94569 method=GET path=/api/v1/session status=200 ms=5
+2026-10-26 09:00:18,231 INFO request id=5d348d55d5b4427d method=POST path=/api/v1/sessions status=201 ms=5
+2026-10-26 09:00:18,239 INFO request id=a75329528fc440a8 method=GET path=/api/v1/session status=200 ms=5
+2026-10-26 09:00:18,246 INFO request id=baa3510e84914e35 method=POST path=/api/v1/sessions status=201 ms=5
+2026-10-26 09:00:18,253 INFO request id=8545edb37b3e48e3 method=GET path=/api/v1/session status=200 ms=5
+2026-10-26 09:00:18,260 INFO request id=5d4b05c83b694548 method=POST path=/api/v1/sessions status=201 ms=4
+2026-10-26 09:00:18,267 INFO request id=572531c2622c4fdc method=GET path=/api/v1/session status=200 ms=5
+MAX_UPLOADS per process = 4
+free process upload slots while tenant A stalls 4 uploads: 0
+2026-10-26 09:00:18,327 INFO request id=e99f9ccc63234ad6 method=POST path=/api/v1/session/complete status=503 ms=7
+tenant B complete while hogged -> 503 {'code': 'BUSY', 'message': '잠시 후 다시 시도해 주세요.'}
+2026-10-26 09:00:18,336 INFO request id=d95e9ddcc76243f2 method=POST path=/api/v1/session/complete status=422 ms=64
+2026-10-26 09:00:18,337 INFO request id=cd3f7d589be84576 method=POST path=/api/v1/session/complete status=422 ms=64
+2026-10-26 09:00:18,337 INFO request id=7e1dcf970de442a0 method=POST path=/api/v1/session/complete status=422 ms=68
+2026-10-26 09:00:18,338 INFO request id=ec6260066f6841ac method=POST path=/api/v1/session/complete status=422 ms=66
+tenant A hog results after release: [422, 422, 422, 422]
+free process upload slots after release: 4
+.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 1 warning in 1.21s
