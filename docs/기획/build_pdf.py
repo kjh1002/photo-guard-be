@@ -1,48 +1,116 @@
-"""개발기획서 마크다운 → HTML → PDF (Chrome 헤드리스). 사용: python3 build_pdf.py 개발기획서_2라운드_보완본.md 퍼플팀_개발기획서_2라운드.PDF
-의존성: npx marked (npm), Google Chrome. mermaid 는 CDN 스크립트로 렌더링한 뒤 인쇄한다."""
-import html, pathlib, re, subprocess, sys
+"""대회 제출 양식의 개발기획서 PDF 생성. npx marked와 Google Chrome이 필요하다."""
+import html
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
 
-src, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-tmp_html = src.with_suffix(".body.html")
-subprocess.run(["npx", "--yes", "marked", "--gfm", "-i", str(src), "-o", str(tmp_html)], check=True)
-body = tmp_html.read_text(encoding="utf-8"); tmp_html.unlink()
+HERE = Path(__file__).resolve().parent
+src = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE / '개발기획서_2라운드_보완본.md'
+out = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else HERE / '퍼플팀_개발기획서_2라운드.PDF'
+with tempfile.NamedTemporaryFile(suffix='.html') as tmp:
+    subprocess.run(['npx', '--yes', 'marked', '--gfm', '-i', str(src), '-o', tmp.name], check=True)
+    body = Path(tmp.name).read_text(encoding='utf-8')
 body = re.sub(r'<pre><code class="language-mermaid">(.*?)</code></pre>',
-              lambda m: '<pre class="mermaid">' + html.unescape(m.group(1)) + "</pre>", body, flags=re.S)
-CSS = """
-@page { size: A4; margin: 18mm 16mm 20mm 16mm; }
-html { font-family: "Apple SD Gothic Neo", "Noto Sans KR", "Nanum Gothic", sans-serif; font-size: 10.5pt; line-height: 1.55; color: #111; }
-body { margin: 0; }
-h1 { font-size: 20pt; margin: 0 0 8pt; }
-h2 { font-size: 15pt; margin: 22pt 0 8pt; padding-bottom: 4pt; border-bottom: 2px solid #4b4b9b; page-break-before: always; }
-h2:first-of-type { page-break-before: auto; }
-h3 { font-size: 12.5pt; margin: 16pt 0 6pt; color: #2d2d6e; }
-h4 { font-size: 11pt; margin: 12pt 0 4pt; }
-p { margin: 5pt 0; text-align: justify; }
-table { border-collapse: collapse; width: 100%; margin: 6pt 0 10pt; font-size: 9pt; page-break-inside: auto; }
-th, td { border: 1px solid #999; padding: 4pt 5pt; vertical-align: top; }
-th { background: #eceef7; }
-tr { page-break-inside: avoid; }
-img { max-width: 100%; display: block; margin: 6pt auto; page-break-inside: avoid; }
-pre { background: #f5f5f5; border: 1px solid #ddd; padding: 6pt; font-size: 8.5pt; white-space: pre-wrap; word-break: break-all; }
-code { font-family: Menlo, "D2Coding", monospace; font-size: 0.92em; }
-pre.mermaid { background: #fff; border: none; text-align: center; page-break-inside: avoid; }
-pre.mermaid svg { max-width: 100%; height: auto; }
-a { color: #1a4fa0; text-decoration: none; }
-blockquote { border-left: 3px solid #4b4b9b; margin: 6pt 0; padding: 2pt 8pt; color: #333; background: #f7f7fb; }
-.toc-skip { }
-"""
-page = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{html.escape(out.stem)}</title><style>{CSS}</style>
+              lambda m: '<pre class="mermaid">' + m.group(1) + '</pre>', body, flags=re.S)
+
+body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>OWASP 항목</th>)', r'<table class="owasp"><colgroup><col style="width:16%"><col style="width:18%"><col style="width:36%"><col style="width:30%"></colgroup>\1', body)
+
+# 원고의 표지 정보를 사용하되, 대회 원본의 표지 표를 PDF에만 적용한다.
+m = re.search(r'<h1[^>]*>.*?</h1>\s*<h2[^>]*>(.*?)</h2>\s*<p>.*?</p>\s*(<table>.*?</table>)(.*?)(?=<h2[^>]*>목차</h2>)', body, re.S)
+if not m:
+    raise SystemExit('원고의 표지 또는 목차 구조를 찾을 수 없습니다.')
+project, metadata, preface = m.groups()
+items = dict(re.findall(r'<tr>\s*<td>(.*?)</td>\s*<td>(.*?)</td>\s*</tr>', metadata, re.S))
+required = ['팀명', '개발언어', '프로젝트 소개', '팀원별 역할', '작성 기준일', '구현 확인 범위']
+if not all(key in items for key in required):
+    raise SystemExit('원고의 표지 정보가 누락되었습니다.')
+cover = f'''<section class="cover"><div class="cover-title">소프트웨어개발보안경진대회 개발기획서</div>
+<table class="cover-table"><colgroup><col style="width:19%"><col style="width:30%"><col style="width:19%"><col style="width:32%"></colgroup>
+<tr><th>지원트랙</th><td colspan="3"><b>☑ 트랙A : 자유주제 부문</b>　　　 ☐ 트랙B : 기술혁신 부문<br>☐ 트랙C : 공공활용 부문</td></tr>
+<tr><th>팀명</th><td>{items['팀명']}</td><th>개발언어</th><td>{items['개발언어']}</td></tr>
+<tr><th>프로젝트명</th><td colspan="3">{project}</td></tr>
+<tr><th>프로젝트 소개</th><td colspan="3">{items['프로젝트 소개']}</td></tr>
+<tr><th>팀 소개 및<br>팀원별 역할</th><td colspan="3">2인 팀이 설계 검토와 통합 시연을 공동 수행한다.<br>팀원 A: 프론트엔드·사진 편집기·UX<br>팀원 B: 백엔드·연동 SDK·인프라·보안 검증</td></tr></table>
+<p class="cover-note">※ 본문 화면의 사진 속 인물은 AI로 생성한 가상 인물이며 실제 아동이 아닙니다.</p>
+<p class="cover-note">작성 기준일: {items['작성 기준일']}<br>구현 확인 범위: {items['구현 확인 범위']}</p>{preface}</section>'''
+body = cover + body[m.end():]
+# 원본 표지 다음의 목차는 요청에 따라 별도 페이지로 구성한다.
+body = re.sub(r'(<h2[^>]*>목차</h2>)(.*?)(?=<h2[^>]*>1\. 추진)',
+              r'<section class="toc">\1\2</section>', body, count=1, flags=re.S)
+weights = {'1': '20%', '2': '50%', '3': '30%'}
+def chapter(match):
+    number, name = match.groups()
+    return f'<h2 class="chapter-title"><span class="number">{number}</span> {name} (작성비중 : {weights[number]})</h2>'
+body = re.sub(r'<h2[^>]*>([123])\. ([^<]+)</h2>', chapter, body)
+if body.count('class="chapter-title"') != 3 or 'class="toc"' not in body:
+    raise SystemExit('장 제목 또는 목차를 찾을 수 없습니다.')
+# 원본의 본문 양쪽 테두리: 장 제목은 테두리 밖에 둔다.
+parts = re.split(r'(<h2 class="chapter-title">.*?</h2>|<h2[^>]*>부록 [AB]\..*?</h2>)', body, flags=re.S)
+if len(parts) < 7:
+    raise SystemExit('본문 구간을 나눌 수 없습니다.')
+body = parts[0] + ''.join(parts[i] + '<div class="section-body">' + parts[i+1] + '</div>' for i in range(1, len(parts), 2))
+CSS = r'''
+@page { size:A4; margin:20mm; }
+html { color:#111; font-family:"Nanum Myeongjo", "AppleMyungjo", serif; font-size:12pt; line-height:1.55; }
+body { margin:0; }
+.cover { font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; break-after:page; font-size:11pt; }
+.cover-title { background:#2b5943; color:white; text-align:center; font-size:20pt; padding:12pt 4pt; margin-bottom:8pt; }
+.cover-table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:11pt; line-height:1.55; }
+.cover-table th,.cover-table td { border:0.7pt solid #333; padding:7pt; vertical-align:middle; }
+.cover-table th { background:#e9e9e9; text-align:center; font-weight:bold; }
+.cover-table tr:first-child td { font-weight:bold; }
+.cover-note { font-size:9pt; color:#555; line-height:1.45; margin:10pt 0; }
+.cover > p:not(.cover-note) { font-size:10pt; line-height:1.55; }
+.toc { break-after:page; font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:11pt; }
+.toc h2 { background:#2b5943; color:white; text-align:center; font-weight:normal; font-size:20pt; padding:12pt; margin:0 0 18pt; }
+.toc ol { padding-left:20pt; } .toc li { margin:5pt 0; } .toc ul { margin:3pt 0 9pt; padding-left:17pt; }
+.toc p { margin:7pt 0; }
+.chapter-title, body > h2 { font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:17pt; font-weight:normal; margin:18pt 0 8pt; break-after:avoid; }
+.number { display:inline-block; font-size:11pt; line-height:14pt; width:14pt; text-align:center; border:0.7pt solid #333; vertical-align:2pt; }
+.section-body { border-left:0.6pt solid #777; border-right:0.6pt solid #777; padding:0 9pt; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
+h3,h4 { font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; break-after:avoid; }
+h3 { font-size:13.5pt; margin:14pt 0 6pt; padding-bottom:5pt; border-bottom:0.5pt solid #aaa; }
+h4 { font-size:12pt; margin:12pt 0 5pt; }
+p { margin:5pt 0 9pt; text-align:justify; }
+table:not(.cover-table) { border-collapse:collapse; width:100%; font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:9.5pt; line-height:1.45; margin:7pt 0 10pt; }
+table:not(.cover-table) th, table:not(.cover-table) td { border:0.6pt solid #777; padding:4pt; vertical-align:top; overflow-wrap:anywhere; }
+table:not(.cover-table) th { background:#e9e9e9; text-align:left; }
+table.owasp { table-layout:fixed; }
+thead { display:table-header-group; } tr { break-inside:avoid; }
+img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; }
+pre { font-family:Menlo,monospace; font-size:8.5pt; background:#f6f6f6; padding:6pt; white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid; }
+code { font-family:Menlo,monospace; font-size:0.9em; overflow-wrap:anywhere; }
+pre.mermaid { background:white; text-align:center; break-before:page; break-inside:avoid; } pre.mermaid svg { max-width:100%; max-height:180mm; height:auto; }
+a { color:#234f82; text-decoration:none; } blockquote { border-left:2pt solid #999; padding-left:8pt; margin-left:0; }
+'''
+page = f'''<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{html.escape(out.stem)}</title><style>{CSS}</style>
 <script type="module">
 import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
-mermaid.initialize({{ startOnLoad: false, theme: 'neutral', securityLevel: 'loose', flowchart: {{ useMaxWidth: true }}, sequence: {{ useMaxWidth: true }} }});
-await mermaid.run({{ querySelector: 'pre.mermaid' }});
-document.body.dataset.mermaidDone = '1';
-</script>
-</head><body>{body}</body></html>"""
-html_path = src.with_suffix(".html")
-html_path.write_text(page, encoding="utf-8")
-chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-pdf-header-footer", "--virtual-time-budget=20000",
-                f"--print-to-pdf={out.resolve()}", html_path.resolve().as_uri()], check=True, capture_output=True)
-html_path.unlink()
-print("wrote", out, out.stat().st_size, "bytes")
+mermaid.initialize({{startOnLoad:false, theme:'neutral', securityLevel:'strict', flowchart:{{useMaxWidth:true}}, sequence:{{useMaxWidth:true}}}});
+for (const [i, node] of [...document.querySelectorAll('pre.mermaid')].entries()) {{
+  const result = await mermaid.render('diagram-' + i, node.textContent); node.innerHTML = result.svg;
+}}
+document.body.dataset.mermaidDone='1';
+</script></head><body>{body}</body></html>'''
+# 이미지의 상대경로가 원고를 기준으로 유지되도록 같은 디렉터리에 임시 HTML을 둔다.
+with tempfile.NamedTemporaryFile(mode='w', suffix='.html', dir=src.parent, encoding='utf-8', delete=False) as tmp:
+    tmp.write(page)
+    html_path = Path(tmp.name)
+try:
+    chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    expected_diagrams = body.count('<pre class="mermaid">')
+    rendered = subprocess.run([chrome, '--headless=new', '--disable-gpu', '--virtual-time-budget=20000',
+                               '--dump-dom', html_path.as_uri()], check=True, capture_output=True, text=True).stdout
+    diagrams = re.findall(r'<pre class="mermaid"[^>]*>\s*<svg\b[^>]*id="(diagram-\d+)"', rendered)
+    if 'data-mermaid-done="1"' not in rendered or len(diagrams) != expected_diagrams or len(set(diagrams)) != expected_diagrams:
+        raise SystemExit('Mermaid 다이어그램 렌더링에 실패했습니다. CDN 접근을 확인하세요.')
+    # SVG를 고정해 인쇄 시 CDN 재실행과 중복 ID에 따른 겹침을 막는다.
+    rendered = re.sub(r'<script type="module">.*?</script>', '', rendered, flags=re.S)
+    html_path.write_text(rendered, encoding='utf-8')
+    subprocess.run([chrome, '--headless=new', '--disable-gpu', '--no-pdf-header-footer',
+                    f'--print-to-pdf={out}', html_path.as_uri()], check=True, capture_output=True)
+finally:
+    html_path.unlink(missing_ok=True)
+print('wrote', out, out.stat().st_size, 'bytes')
