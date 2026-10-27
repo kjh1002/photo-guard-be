@@ -1,9 +1,19 @@
 {
-  "capturedAt": "2026-10-26T05:57:15.114Z",
-  "frontendCommit": "7473793",
-  "mode": "existing FE development fixture",
-  "source": "photo-guard-fe/docs/prototype/samples/sample1.jpg",
+  "capturedAt": "2026-10-27",
+  "frontendCommit": "b96127c",
+  "demoHostCommit": "730654c",
+  "mode": "FE #/dev mock session (localhost:5174) + demo-host VITE_MOCK (localhost:5175)",
+  "source": "photo-guard-fe/docs/prototype/samples/sample1.jpg (AI 생성)",
   "realBackend": false,
-  "images": 6,
-  "errors": []
+  "images": [
+    "01-start",
+    "02-auto-mask",
+    "03-manual-mask",
+    "04-consent",
+    "05-review",
+    "06-individual",
+    "07-infra-architecture",
+    "08-partner-album"
+  ],
+  "viewport": "1280x860 CSS px, 1568x713 capture"
 }
