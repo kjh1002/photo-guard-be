@@ -300,7 +300,7 @@ async def complete(request: Request, s: SessionDep) -> dict:
                     raise RequestValidationError(exc.errors()) from None  # 처리기가 필드 위치만 응답
                 exposed = check_rules(snapshot["children"], s.modes.split(","), meta)
                 mark = secrets.token_bytes(8)
-                image = await run_in_threadpool(jobs.normalize_isolated, data, mime, mark)
+                image = await run_in_threadpool(jobs.normalize_isolated, data, mime, mark, get_settings().invisible_key())
                 del data
                 reopen = False  # 이 뒤는 전송 결과를 원장에 기록한다. 전송 전 확정 실패만 opened로 복귀한다
                 result = await run_in_threadpool(_deliver_and_record, partner, s, attempt, meta, exposed, image, mark)
@@ -363,7 +363,7 @@ async def trace(request: Request, partner: PartnerDep) -> dict:
             raise RequestValidationError([{"loc": ("body", "field")}])
         async with UploadSlot(f"trace-{partner.id}"):
             sizes = await run_in_threadpool(sessions.recent_sizes, partner.id, TRACE_SIZE_CANDIDATES)
-            marks = await run_in_threadpool(jobs.extract_isolated, data, mime, sizes)
+            marks = await run_in_threadpool(jobs.extract_isolated, data, mime, sizes, get_settings().invisible_key())
             del data
     # 일치도가 낮은 후보는 우연 일치로 보고 쓰지 않는다 (보안점검 2026-10-27: trace 결과는 증거가 아니라 조사 단서)
     marks = [m for m in marks if m[3] >= TRACE_MIN_AGREEMENT]

@@ -50,8 +50,8 @@ class NormalizedImage:
     input_metadata_found: bool
 
 
-def normalize(data: bytes, declared_mime: str, token: bytes | None = None) -> NormalizedImage:
-    """검증·정규화. token이 있으면 저장 전에 밝기 채널에 비가시 표식을 넣는다 (인코딩은 한 번)."""
+def normalize(data: bytes, declared_mime: str, token: bytes | None = None, key: bytes = b"") -> NormalizedImage:
+    """검증·정규화. token이 있으면 저장 전에 밝기 채널에 키로 배치한 비가시 표식을 넣는다 (인코딩은 한 번)."""
     if len(data) > MAX_BYTES:
         raise ImageRejected("too_large")
     fmt = _FORMATS.get(declared_mime)
@@ -75,7 +75,7 @@ def normalize(data: bytes, declared_mime: str, token: bytes | None = None) -> No
             raise ImageRejected("decode") from exc
     pixels.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
     if token is not None:
-        pixels = _with_mark(pixels, token)
+        pixels = _with_mark(pixels, token, key)
     out = BytesIO()
     pixels.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True)  # exif·icc_profile 미지정
     jpeg = out.getvalue()
@@ -87,17 +87,17 @@ def _luma(rgb: Image.Image) -> np.ndarray:
     return np.asarray(rgb, dtype=np.float32) @ _LUMA
 
 
-def _with_mark(rgb: Image.Image, token: bytes) -> Image.Image:
+def _with_mark(rgb: Image.Image, token: bytes, key: bytes) -> Image.Image:
     """밝기 변화량만 세 채널에 똑같이 더한다 → 색상(Cb·Cr)은 그대로, 정수 YCbCr 왕복에 의한 치우침도 없다."""
     pixels = np.asarray(rgb, dtype=np.float32)
     y = pixels @ _LUMA
-    delta = (invisible.embed(y, token) - y).astype(np.float32)
+    delta = (invisible.embed(y, token, key) - y).astype(np.float32)
     out = np.clip(np.rint(pixels + delta[..., None]), 0, 255).astype(np.uint8)
     return Image.fromarray(out, "RGB")
 
 
-def read_marks(jpeg: bytes, sizes: list[tuple[int, int]]) -> list[tuple[int, int, bytes, float]]:
-    """정규화된 JPEG에서 토큰 후보를 읽는다: 현재 크기 먼저, 그다음 주어진 크기로 되돌려(축소된 유출본 대응) 다시 읽는다.
+def read_marks(jpeg: bytes, sizes: list[tuple[int, int]], key: bytes) -> list[tuple[int, int, bytes, float]]:
+    """정규화된 JPEG에서 토큰 후보를 키로 읽는다: 현재 크기 먼저, 그다음 주어진 크기로 되돌려(축소된 유출본 대응) 다시 읽는다.
     현재 크기에서 일치율이 낮으면 잘라낸 사진으로 보고 격자·위상 후보(최대 64개)를 더한다.
     반환 (폭, 높이, 토큰, 일치율) 목록, 최대 (MAX_TRACE_SIZES + 1) × 64개. 어느 토큰이 맞는지는 원장과 대조한다."""
     try:
@@ -115,10 +115,10 @@ def read_marks(jpeg: bytes, sizes: list[tuple[int, int]]) -> list[tuple[int, int
         seen.add(size)
         img = base if size == base.size else base.resize(size, Image.Resampling.LANCZOS)
         y = _luma(img)
-        token, agreement = invisible.extract(y)
+        token, agreement = invisible.extract(y, key)
         found.append((size[0], size[1], token, agreement))
         if size == base.size and agreement < SEARCH_BELOW:
-            tokens, agreement = invisible.extract_search(y)
+            tokens, agreement = invisible.extract_search(y, key)
             found.extend((size[0], size[1], t, agreement) for t in tokens)
     return found
 

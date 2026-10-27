@@ -1,6 +1,8 @@
 import base64
-import os
 import binascii
+import hashlib
+import hmac
+import os
 import re
 from functools import lru_cache
 
@@ -51,6 +53,11 @@ class Settings(BaseSettings):
 
     def secrets_key_bytes(self) -> bytes:
         return base64.b64decode(self.secrets_key.get_secret_value())
+
+    def invisible_key(self) -> bytes:
+        """비가시 표식의 비트 배치 키. SECRETS_KEY에서 용도 문자열로 유도해 암호화 키 자체는 이미지 자식 프로세스에 주지 않는다.
+        키를 바꾸면 그 전에 보낸 사진의 표식은 읽을 수 없으니 SECRETS_KEY 교체는 표식 조회 가능 기간(세션 보존 90일)과 함께 결정한다."""
+        return hmac.new(self.secrets_key_bytes(), b"photoguard-invisible-v1", hashlib.sha256).digest()
 
 
 def load_settings(**overrides) -> Settings:

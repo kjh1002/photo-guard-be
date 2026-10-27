@@ -1,9 +1,15 @@
 """비가시 표식: 밝기 채널에 64비트 토큰을 DWT-DCT 계수 쌍 순서로 삽입·추출한다 (기획서 2.3·2.7, 외부API설계 §12).
 
 Haar DWT LEVELS단의 LL 대역을 4×4 블록으로 나눠 블록마다 같은 주파수대 계수 두 개의 크기 순서로 비트 하나를 싣는다.
-블록 (bx, by)에는 토큰의 (bx + 8·by) mod 64 번째 비트가 들어가므로 추출은 비트별 다수결이고, 잘라낸 사진은
-격자 정렬(GRID×GRID가지)과 비트 위상(64가지)을 찾아 읽을 수 있다. numpy 외 의존성 없음.
+블록 (bx, by)는 원 슬롯 (bx + 8·by) mod 64 에 속하고, 어느 슬롯에 토큰의 몇 번째 비트가 (어느 극성으로) 들어가는지는
+키(HMAC 유도 순열·마스크)로 정한다. 추출은 슬롯별 다수결이고, 잘라낸 사진은 격자 정렬(GRID×GRID가지)과 슬롯 위상(64가지)을 찾아 읽는다.
+키가 없으면 블록 배치에서 토큰을 되읽거나 특정 토큰을 위조해 넣을 수 없다 (보안점검 2026-10-27: 키 없는 표식은 조사 단서로도 약함).
+단, 운반 계수(PAIR)는 공개이므로 코드를 아는 공격자가 표식을 지우는 것까지 막지는 않는다 — 어떤 블라인드 표식도 같다.
+numpy·stdlib(hmac) 외 의존성 없음.
 """
+
+import hashlib
+import hmac
 
 import numpy as np
 
@@ -78,15 +84,29 @@ def _slots(bh: int, bw: int) -> np.ndarray:
 def _token_bits(token: bytes) -> np.ndarray:
     if len(token) != TOKEN_BYTES:
         raise ValueError("token must be 8 bytes")
-    return np.unpackbits(np.frombuffer(token, dtype=np.uint8)).astype(np.float64)
+    return np.unpackbits(np.frombuffer(token, dtype=np.uint8))
 
 
-def embed(y: np.ndarray, token: bytes) -> np.ndarray:
+def _keyed(key: bytes) -> tuple[np.ndarray, np.ndarray]:
+    """키 → (비트 i가 들어가는 원 슬롯 perm[i], 극성 마스크 64비트). HMAC-SHA256 카운터 모드로 유도하므로 numpy 난수 생성기의
+    버전별 수열 차이에 영향받지 않는다. 키는 SECRETS_KEY에서 유도한 32바이트 (app.core.config.Settings.invisible_key)."""
+    if len(key) < 16:
+        raise ValueError("key must be at least 16 bytes")  # 빈 키·짧은 키로 조용히 동작하지 않는다
+    stream = b"".join(hmac.new(key, b"photoguard-invisible-v1/" + bytes([i]), hashlib.sha256).digest() for i in range(5))
+    perm = np.argsort(np.frombuffer(stream[:128], dtype=">u2"), kind="stable")
+    mask = np.unpackbits(np.frombuffer(stream[128:136], dtype=np.uint8))
+    return perm, mask
+
+
+def embed(y: np.ndarray, token: bytes, key: bytes) -> np.ndarray:
     """밝기 배열(H×W, 0~255)에 토큰을 넣은 새 배열. 크기가 작으면 원본 복사본을 돌려준다.
 
     비트는 같은 주파수대의 두 계수 c1=(1,2), c2=(2,1)의 크기 순서로 싣는다(1: |c1| ≥ |c2|+M, 0: 반대).
-    순서는 축소·재압축으로 계수가 함께 작아져도 유지되므로 절대 크기 양자화보다 잘 살아남는다."""
-    bits = _token_bits(token)
+    순서는 축소·재압축으로 계수가 함께 작아져도 유지되므로 절대 크기 양자화보다 잘 살아남는다.
+    키는 비트의 슬롯 배치·극성만 정하고 계수를 벌리는 양(MARGIN)과 대상 블록(EMBED_MIN)은 그대로이므로 화질 영향은 키와 무관하다."""
+    perm, mask = _keyed(key)
+    bits = np.empty(BITS, dtype=np.float64)
+    bits[perm] = _token_bits(token) ^ mask  # 원 슬롯 perm[i] 에 i번째 비트(마스크 적용)
     y = np.asarray(y, dtype=np.float64)
     h, w = (y.shape[0] // GRID) * GRID, (y.shape[1] // GRID) * GRID
     if h < MIN_SIDE or w < MIN_SIDE:
@@ -126,23 +146,27 @@ def _shares(y: np.ndarray) -> np.ndarray | None:
     return np.where(total > 0, ones / np.maximum(total, 1e-9), 0.5)
 
 
-def _decide(share: np.ndarray) -> tuple[bytes, float]:
-    bits = (share > 0.5).astype(np.uint8)
+def _decide(share: np.ndarray, keyed: tuple[np.ndarray, np.ndarray]) -> tuple[bytes, float]:
+    """원 슬롯별 '1' 비율 → 키로 비트 순서·극성을 되돌린 토큰. 일치율은 슬롯 대칭이라 키와 무관하다."""
+    perm, mask = keyed
+    bits = (share[perm] > 0.5).astype(np.uint8) ^ mask
     agreement = float(np.mean(np.maximum(share, 1.0 - share)))
     return np.packbits(bits).tobytes(), agreement
 
 
-def extract(y: np.ndarray) -> tuple[bytes, float]:
+def extract(y: np.ndarray, key: bytes) -> tuple[bytes, float]:
     """밝기 배열에서 토큰과 비트별 다수결 일치율(0.5=무작위, 1.0=완전 일치)을 읽는다. 격자가 원본과 같다고 본다."""
+    keyed = _keyed(key)
     share = _shares(np.asarray(y, dtype=np.float64))
     if share is None:
         return bytes(TOKEN_BYTES), 0.0
-    return _decide(share)
+    return _decide(share, keyed)
 
 
-def extract_search(y: np.ndarray) -> tuple[list[bytes], float]:
-    """잘라낸 사진용: 격자 정렬 GRID×GRID가지 중 일치율이 가장 높은 것을 고르고, 비트 위상 64가지의 토큰 후보를 모두 돌려준다.
+def extract_search(y: np.ndarray, key: bytes) -> tuple[list[bytes], float]:
+    """잘라낸 사진용: 격자 정렬 GRID×GRID가지 중 일치율이 가장 높은 것을 고르고, 슬롯 위상 64가지의 토큰 후보를 모두 돌려준다.
     (위상이 달라도 일치율은 같으므로 어느 후보가 맞는지는 원장과 대조해야 한다.) 반복 횟수는 고정."""
+    keyed = _keyed(key)
     y = np.asarray(y, dtype=np.float64)
     best_share, best_agreement = None, 0.0
     for oy in range(GRID):
@@ -150,9 +174,9 @@ def extract_search(y: np.ndarray) -> tuple[list[bytes], float]:
             share = _shares(y[oy:, ox:])
             if share is None:
                 continue
-            agreement = _decide(share)[1]
+            agreement = float(np.mean(np.maximum(share, 1.0 - share)))
             if agreement > best_agreement:
                 best_share, best_agreement = share, agreement
     if best_share is None:
         return [], 0.0
-    return [_decide(np.roll(best_share, phase))[0] for phase in range(BITS)], best_agreement
+    return [_decide(np.roll(best_share, phase), keyed)[0] for phase in range(BITS)], best_agreement

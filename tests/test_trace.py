@@ -111,7 +111,7 @@ def test_low_agreement_candidates_are_ignored(partner, callback_server, monkeypa
 
     session_id, photo = deliver_photo(partner, callback_server)
     token = bytes(session_row(session_id)["mark_token"])
-    monkeypatch.setattr(jobs, "extract_isolated", lambda data, mime, sizes: [(800, 600, token, api_module.TRACE_MIN_AGREEMENT - 0.01)])
+    monkeypatch.setattr(jobs, "extract_isolated", lambda data, mime, sizes, key: [(800, 600, token, api_module.TRACE_MIN_AGREEMENT - 0.01)])
     assert post_trace(partner["key"], photo).json() == {"found": False}
-    monkeypatch.setattr(jobs, "extract_isolated", lambda data, mime, sizes: [(800, 600, token, api_module.TRACE_MIN_AGREEMENT)])
+    monkeypatch.setattr(jobs, "extract_isolated", lambda data, mime, sizes, key: [(800, 600, token, api_module.TRACE_MIN_AGREEMENT)])
     assert post_trace(partner["key"], photo).json()["found"] is True

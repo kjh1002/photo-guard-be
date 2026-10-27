@@ -63,13 +63,13 @@ def _child_main(conn, fn, args) -> None:
         conn.close()
 
 
-def _normalize_job(data: bytes, declared_mime: str, token: bytes | None) -> bytes:
-    result = normalize(data, declared_mime, token)
+def _normalize_job(data: bytes, declared_mime: str, token: bytes | None, key: bytes) -> bytes:
+    result = normalize(data, declared_mime, token, key)
     return _HEADER.pack(result.width, result.height, result.input_metadata_found) + result.jpeg
 
 
-def _extract_job(data: bytes, declared_mime: str, sizes: list[tuple[int, int]]) -> bytes:
-    marks = read_marks(normalize(data, declared_mime).jpeg, sizes)
+def _extract_job(data: bytes, declared_mime: str, sizes: list[tuple[int, int]], key: bytes) -> bytes:
+    marks = read_marks(normalize(data, declared_mime).jpeg, sizes, key)
     return _MARK_COUNT.pack(len(marks)) + b"".join(_MARK.pack(w, h, token, agreement) for w, h, token, agreement in marks)
 
 
@@ -104,17 +104,18 @@ def _run(fn, args: tuple, timeout: float = TIMEOUT_SECONDS) -> bytes:
     return message[1:]
 
 
-def normalize_isolated(data: bytes, declared_mime: str, token: bytes | None = None) -> NormalizedImage:
-    payload = _run(_normalize_job, (data, declared_mime, token))
+def normalize_isolated(data: bytes, declared_mime: str, token: bytes | None = None, key: bytes = b"") -> NormalizedImage:
+    """key는 SECRETS_KEY가 아니라 거기서 유도한 표식 전용 키(Settings.invisible_key)만 자식에 넘긴다 (_scrub_environ 참고)."""
+    payload = _run(_normalize_job, (data, declared_mime, token, key))
     if len(payload) <= _HEADER.size:
         raise InvalidImage()
     width, height, found = _HEADER.unpack_from(payload)
     return NormalizedImage(payload[_HEADER.size :], width, height, bool(found))
 
 
-def extract_isolated(data: bytes, declared_mime: str, sizes: list[tuple[int, int]]) -> list[tuple[int, int, bytes, float]]:
+def extract_isolated(data: bytes, declared_mime: str, sizes: list[tuple[int, int]], key: bytes) -> list[tuple[int, int, bytes, float]]:
     """격리 프로세스에서 정규화 뒤 표식 후보를 읽는다. 결과는 고정 형식 레코드만 해석한다."""
-    payload = _run(_extract_job, (data, declared_mime, sizes))
+    payload = _run(_extract_job, (data, declared_mime, sizes, key))
     if len(payload) < _MARK_COUNT.size:
         raise InvalidImage()
     (count,) = _MARK_COUNT.unpack_from(payload)

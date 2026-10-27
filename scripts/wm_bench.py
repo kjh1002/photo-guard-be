@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from photoguard.image import normalize, read_marks  # noqa: E402
 
 TOKENS = 10
+KEY = bytes(range(32))  # 측정용 배치 키. 화질·식별률은 키와 무관 (tests/test_invisible.py)
 UNMARKED = 100
 
 
@@ -99,13 +100,13 @@ def main() -> None:
             token = secrets.token_bytes(8)
             ledger.add(token)
             t0 = time.perf_counter()
-            marked = normalize(data, mime, token)
+            marked = normalize(data, mime, token, KEY)
             embed_ms.append((time.perf_counter() - t0) * 1000)
             trials += 1
             for cond in CONDITIONS:
                 variant = marked.jpeg if cond == "none" else transform(marked.jpeg, cond)
                 t0 = time.perf_counter()
-                results = read_marks(variant, [(marked.width, marked.height)])
+                results = read_marks(variant, [(marked.width, marked.height)], KEY)
                 extract_ms.append((time.perf_counter() - t0) * 1000)
                 if any(r[2] == token for r in results):
                     hits[cond] += 1
@@ -114,7 +115,7 @@ def main() -> None:
     for i in range(UNMARKED):
         src = photos[i % len(photos)]
         plain = normalize(src[1], src[2]).jpeg if i < len(photos) else synthetic(1000 + i, (800, 600))
-        for r in read_marks(plain, []):
+        for r in read_marks(plain, [], KEY):
             if r[2] in ledger:
                 false_hits += 1
 
