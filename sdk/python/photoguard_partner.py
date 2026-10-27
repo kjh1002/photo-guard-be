@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 TIMESTAMP_WINDOW = 300  # 콜백 타임스탬프 허용 오차(초)
 TIMEOUT = 10.0
+USER_AGENT = "photoguard-partner-sdk/1.0"
 _SESSION_ID = re.compile(r"^s_[0-9a-f]{16}$")
 
 
@@ -124,7 +125,8 @@ class PhotoGuard:
         payload = raw if raw is not None else (None if body is None else json.dumps(body).encode())
         req = urllib.request.Request(  # noqa: S310 — base_url은 __post_init__에서 https(또는 루프백 http)만 허용
             self.base_url + path, method=method, data=payload,
-            headers={"Authorization": f"Bearer {self.api_key}", "Accept": "application/json",
+            # urllib 기본 UA(Python-urllib/x.y)는 Cloudflare 브라우저 무결성 검사(error 1010)에 막힌다 → SDK 이름으로 식별
+            headers={"Authorization": f"Bearer {self.api_key}", "Accept": "application/json", "User-Agent": USER_AGENT,
                      **({"Content-Type": "application/json"} if body is not None else {}), **(extra or {})},
         )
         try:
