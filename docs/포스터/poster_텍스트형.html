@@ -19,7 +19,8 @@ html, body { margin:0; width:2953px; height:3543px; background:#fff; font-family
 .hero .step i { display:inline-block; font-style:normal; font-weight:700; font-size:26px; letter-spacing:.04em; color:#fff; background:rgba(255,255,255,.22); border-radius:6px; padding:6px 14px; margin-bottom:14px; }
 .hero .step b { display:block; font-size:42px; font-weight:700; margin-bottom:8px; }
 .hero .step span { font-size:30px; line-height:1.42; opacity:.92; }
-.body { flex:1; padding:60px 160px 50px; display:flex; flex-direction:column; gap:44px; background:var(--bg); }
+.body { flex:1; min-height:0; background:var(--bg); }
+.fit { padding:60px 160px 50px; display:flex; flex-direction:column; gap:44px; }
 h2 { font-size:60px; font-weight:800; margin:0 0 24px; display:flex; align-items:center; gap:20px; }
 h2::before { content:""; width:18px; height:64px; border-radius:4px; background:linear-gradient(var(--accent), var(--accent-2)); }
 .row { display:grid; gap:50px; }
@@ -100,14 +101,11 @@ h2::before { content:""; width:18px; height:64px; border-radius:4px; background:
 </style>
 <script>
 function fitOnce() {
-  const H = 3543, hero = document.querySelector('.hero'), body = document.querySelector('.body'), footer = document.querySelector('.footer');
-  for (let i = 0; i < 4; i++) {
-    const avail = H - hero.getBoundingClientRect().height - footer.getBoundingClientRect().height;
-    const need = body.getBoundingClientRect().height;
-    const z = parseFloat(body.style.zoom || '1') * (avail / need) * 0.99;
-    body.style.zoom = z.toFixed(3);
-  }
-  document.body.dataset.fitted = body.style.zoom;
+  const body = document.querySelector('.body'), fit = document.querySelector('.fit');
+  fit.style.zoom = '1';
+  const z = body.clientHeight / fit.offsetHeight * 0.995;
+  fit.style.zoom = z.toFixed(3);
+  document.body.dataset.fitted = fit.style.zoom;
 }
 window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); setTimeout(fitOnce, 1500); document.fonts.ready.then(fitOnce); });
 </script></head><body class="variant-텍스트형"><div class="poster">
@@ -123,7 +121,7 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
     <div class="step"><i>제휴사 콜백</i><b>서명 전달 · 저장 확인</b><span>HMAC 서명·사진 해시·고정 전달 ID로 제휴사 저장을 확인한 뒤 알림장으로 복귀합니다</span></div>
   </div>
 </section>
-<div class="body">
+<div class="body"><div class="fit">
   <div class="row cols-2">
     <div class="card problem"><h3>왜 필요한가</h3>
       <p>학급 단체 사진 한 장에는 여러 아이의 얼굴, 명찰, 반 이름, 현수막이 함께 담깁니다. 동의하지 않은 아이를 가리고 배경까지 검수하는 일이 교사의 수작업으로 남아 있고, 한 번 공개된 사진은 회수할 수 없습니다.</p>
@@ -208,6 +206,6 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
     </div>
   </div>
 
-</div>
+</div></div>
 <div class="footer"><div><b>퍼플팀</b> · 우리반 사진 지킴이 &nbsp;|&nbsp; 2026 소프트웨어 개발보안 경진대회 트랙 A</div><div class="stack">Python · FastAPI · PostgreSQL · Redis · React · MediaPipe · Docker · OCI · Cloudflare<small>github.com/2026-KISA-PURPLETEAM</small></div></div>
 </div></body></html>
