@@ -17,6 +17,12 @@ body = re.sub(r'<pre><code class="language-mermaid">(.*?)</code></pre>',
 
 body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>OWASP 항목</th>)', r'<table class="owasp"><colgroup><col style="width:16%"><col style="width:18%"><col style="width:36%"><col style="width:30%"></colgroup>\1', body)
 
+# 사용자 흐름 표의 단계 이름이 한 줄에 들어가도록 첫 열을 확보한다.
+body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>단계</th>\s*<th>현재 구현</th>)', r'<table class="flow"><colgroup><col style="width:15%"><col style="width:42.5%"><col style="width:42.5%"></colgroup>\1', body)
+
+# 시나리오의 상황과 단계별 흐름을 구분해 열 너비를 배분한다.
+body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>활용 상황</th>)', r'<table class="scenarios"><colgroup><col style="width:19%"><col style="width:26%"><col style="width:29%"><col style="width:26%"></colgroup>\1', body)
+
 # 원고의 표지 정보를 사용하되, 대회 원본의 표지 표를 PDF에만 적용한다.
 m = re.search(r'<h1[^>]*>.*?</h1>\s*<h2[^>]*>(.*?)</h2>\s*<p>.*?</p>\s*(<table>.*?</table>)(.*?)(?=<h2[^>]*>목차</h2>)', body, re.S)
 if not m:
@@ -46,6 +52,9 @@ def chapter(match):
 body = re.sub(r'<h2[^>]*>([123])\. ([^<]+)</h2>', chapter, body)
 if body.count('class="chapter-title"') != 3 or 'class="toc"' not in body:
     raise SystemExit('장 제목 또는 목차를 찾을 수 없습니다.')
+# 2.9의 제목·도입문과 첫 다이어그램을 같은 쪽에서 시작한다.
+body = re.sub(r'<h3([^>]*)>2\.9 제휴사 연동 과정과 도입 가이드</h3>', r'<h3 class="partner-start"\1>2.9 제휴사 연동 과정과 도입 가이드</h3>', body, count=1)
+
 # 원본의 본문 양쪽 테두리: 장 제목은 테두리 밖에 둔다.
 parts = re.split(r'(<h2 class="chapter-title">.*?</h2>|<h2[^>]*>부록 [AB]\..*?</h2>)', body, flags=re.S)
 if len(parts) < 7:
@@ -69,19 +78,22 @@ body { margin:0; }
 .chapter-title, body > h2 { font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:17pt; font-weight:normal; margin:18pt 0 8pt; break-after:avoid; }
 .number { display:inline-block; font-size:11pt; line-height:14pt; width:14pt; text-align:center; border:0.7pt solid #333; vertical-align:2pt; }
 .section-body { border-left:0.6pt solid #777; border-right:0.6pt solid #777; padding:0 9pt; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
+.section-body::before { content:""; display:block; border-top:0.6pt solid #777; margin:0 -9pt; }
+.section-body::after { content:""; display:block; border-bottom:0.6pt solid #777; margin:0 -9pt; }
 h3,h4 { font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; break-after:avoid; }
+h3.partner-start { break-before:page; }
 h3 { font-size:13.5pt; margin:14pt 0 6pt; padding-bottom:5pt; border-bottom:0.5pt solid #aaa; }
 h4 { font-size:12pt; margin:12pt 0 5pt; }
-p { margin:5pt 0 9pt; text-align:justify; }
+p { margin:5pt 0 9pt; text-align:left; }
 table:not(.cover-table) { border-collapse:collapse; width:100%; font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:9.5pt; line-height:1.45; margin:7pt 0 10pt; }
 table:not(.cover-table) th, table:not(.cover-table) td { border:0.6pt solid #777; padding:4pt; vertical-align:top; overflow-wrap:anywhere; }
 table:not(.cover-table) th { background:#e9e9e9; text-align:left; }
-table.owasp { table-layout:fixed; }
+table.owasp, table.flow, table.scenarios { table-layout:fixed; }
 thead { display:table-header-group; } tr { break-inside:avoid; }
 img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; }
 pre { font-family:Menlo,monospace; font-size:8.5pt; background:#f6f6f6; padding:6pt; white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid; }
 code { font-family:Menlo,monospace; font-size:0.9em; overflow-wrap:anywhere; }
-pre.mermaid { background:white; text-align:center; break-before:page; break-inside:avoid; } pre.mermaid svg { max-width:100%; max-height:180mm; height:auto; }
+pre.mermaid { background:white; text-align:center; break-inside:avoid; } pre.mermaid svg { max-width:100%; max-height:180mm; height:auto; }
 a { color:#234f82; text-decoration:none; } blockquote { border-left:2pt solid #999; padding-left:8pt; margin-left:0; }
 '''
 page = f'''<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{html.escape(out.stem)}</title><style>{CSS}</style>
