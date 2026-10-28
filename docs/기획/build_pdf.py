@@ -158,7 +158,7 @@ table:not(.cover-table) th, table:not(.cover-table) td { border:0.6pt solid #777
 table:not(.cover-table) th { background:#e9e9e9; text-align:left; }
 table.owasp, table.flow, table.scenarios, table.roadmap, table.benefits, table.threat-model, table.security-method, table.security-results { table-layout:fixed; }
 thead { display:table-header-group; } tr { break-inside:avoid; }
-img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; } img.shot { max-height:95mm; } .svgfig { break-inside:avoid; margin:8pt auto; } .svgfig svg { width:100%; height:auto; display:block; }
+img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; } img.shot { max-height:95mm; } .pair { display:flex; gap:6pt; break-inside:avoid; margin:8pt 0; } .pair img.shot { width:49%; height:auto; max-height:none; margin:0; } .svgfig { break-inside:avoid; margin:8pt auto; } .svgfig svg { width:100%; height:auto; display:block; }
 pre { font-family:Menlo,monospace; font-size:8.5pt; background:#f6f6f6; padding:6pt; white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid; }
 code { font-family:Menlo,monospace; font-size:0.9em; overflow-wrap:anywhere; }
 pre.mermaid { background:white; text-align:center; break-inside:avoid; } pre.mermaid svg { max-width:100%; max-height:180mm; height:auto; }
