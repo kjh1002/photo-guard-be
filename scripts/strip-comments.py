@@ -36,14 +36,25 @@ def strip_py(src: str) -> str:
     return src.lstrip("\n")
 
 
+def _cut_hash(line: str) -> str:
+    """따옴표 밖의 ' #' 이후를 자른다 (yaml·conf·sh 꼬리 주석)."""
+    q = None
+    for i, ch in enumerate(line):
+        if q:
+            if ch == q: q = None
+        elif ch in "\"'": q = ch
+        elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[:i].rstrip() + ("\n" if line.endswith("\n") else "")
+    return line
+
+
 def strip_line_comments(src: str, marker: str) -> str:
     out = []
     for line in src.splitlines(keepends=True):
         s = line.lstrip()
         if s.startswith("#!"): out.append(line); continue
         if s.startswith(marker): continue
-        if marker == "#" and '"' not in line and "'" not in line:
-            line = re.sub(r"\s+#.*$", "", line.rstrip("\n")) + ("\n" if line.endswith("\n") else "")
+        if marker == "#": line = _cut_hash(line)
         out.append(line)
     src = "".join(out)
     return re.sub(r"\n{3,}", "\n\n", src)
@@ -58,12 +69,12 @@ def main(root: pathlib.Path) -> None:
     n = 0
     for p in root.rglob("*"):
         if not p.is_file() or ".git" in p.parts or "node_modules" in p.parts: continue
-        if p.suffix not in (".py", ".css", ".html", ".conf", ".sh", ".yaml", ".yml", ".toml", ".sql") and p.name != "Dockerfile": continue
+        if p.suffix not in (".py", ".css", ".html", ".conf", ".sh", ".yaml", ".yml", ".toml", ".sql") and p.name not in ("Dockerfile", ".gitignore", ".dockerignore"): continue
         s = p.read_text(encoding="utf-8")
         if p.suffix == ".py": t = strip_py(s)
         elif p.suffix in (".css",): t = strip_block(s, r"/\*.*?\*/")
         elif p.suffix in (".html",): t = strip_block(s, r"<!--.*?-->")
-        elif p.suffix in (".conf", ".sh", ".yaml", ".yml", ".toml", ".dockerignore") or p.name == "Dockerfile": t = strip_line_comments(s, "#")
+        elif p.suffix in (".conf", ".sh", ".yaml", ".yml", ".toml") or p.name in ("Dockerfile", ".gitignore", ".dockerignore"): t = strip_line_comments(s, "#")
         elif p.suffix == ".sql": t = strip_line_comments(s, "--")
         else: continue
         if t != s: p.write_text(t, encoding="utf-8"); n += 1
