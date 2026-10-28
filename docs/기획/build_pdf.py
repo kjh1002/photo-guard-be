@@ -26,6 +26,9 @@ body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>우선순위</th>)', r'<table cl
 # 기대효과 표에서 대상 이름을 읽기 쉽게 표시한다.
 body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>대상</th>\s*<th>기대효과</th>)', r'<table class="benefits"><colgroup><col style="width:15%"><col style="width:43%"><col style="width:42%"></colgroup>\1', body)
 
+# 보안점검 결과의 항목 이름이 과도하게 끊기지 않도록 열을 배분한다.
+body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>점검 항목</th>\s*<th>확인한 문제</th>)', r'<table class="security-results"><colgroup><col style="width:22%"><col style="width:36%"><col style="width:42%"></colgroup>\1', body)
+
 # 문제 유형과 원칙 이름을 알아보기 쉽게 열 너비를 배분한다.
 body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>문제 유형</th>)', r'<table class="security-method"><colgroup><col style="width:23%"><col style="width:23%"><col style="width:54%"></colgroup>\1', body)
 
@@ -131,7 +134,7 @@ p { margin:5pt 0 9pt; text-align:left; }
 table:not(.cover-table) { border-collapse:collapse; width:100%; font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:9.5pt; line-height:1.45; margin:7pt 0 10pt; }
 table:not(.cover-table) th, table:not(.cover-table) td { border:0.6pt solid #777; padding:4pt; vertical-align:top; overflow-wrap:anywhere; }
 table:not(.cover-table) th { background:#e9e9e9; text-align:left; }
-table.owasp, table.flow, table.scenarios, table.roadmap, table.benefits, table.threat-model, table.security-method { table-layout:fixed; }
+table.owasp, table.flow, table.scenarios, table.roadmap, table.benefits, table.threat-model, table.security-method, table.security-results { table-layout:fixed; }
 thead { display:table-header-group; } tr { break-inside:avoid; }
 img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; }
 pre { font-family:Menlo,monospace; font-size:8.5pt; background:#f6f6f6; padding:6pt; white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid; }
