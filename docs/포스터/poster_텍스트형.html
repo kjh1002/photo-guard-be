@@ -104,7 +104,7 @@ function fitOnce() {
   for (let i = 0; i < 4; i++) {
     const avail = H - hero.getBoundingClientRect().height - footer.getBoundingClientRect().height;
     const need = body.getBoundingClientRect().height;
-    const z = parseFloat(body.style.zoom || '1') * Math.min(1, avail / need) * 0.99;
+    const z = parseFloat(body.style.zoom || '1') * (avail / need) * 0.99;
     body.style.zoom = z.toFixed(3);
   }
   document.body.dataset.fitted = body.style.zoom;

@@ -146,4 +146,13 @@ for name, (problem, screens, security, bottom) in VARIANTS.items():
     im.save(f"{base}_150dpi.jpg", quality=95, dpi=(150, 150), subsampling=0)
     im.resize((1000, 1200)).save(OUT / f"미리보기_{name}.png")
     raw.unlink()
+    if name == "텍스트형":  # 300dpi(11811×14173) 고해상도본
+        subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=4", "--window-size=2953,3543",
+                        "--virtual-time-budget=30000", f"--screenshot={raw}", html.resolve().as_uri()], check=True, capture_output=True)
+        Image.MAX_IMAGE_PIXELS = None
+        hi = Image.open(raw).convert("RGB")
+        hi.save(f"{base}_300dpi.png", dpi=(300, 300), optimize=True)
+        hi.save(f"{base}_300dpi.jpg", quality=92, dpi=(300, 300), subsampling=0)
+        print("300dpi", hi.size)
+        raw.unlink()
     print(name, im.size, [f.name for f in OUT.glob(f"*{name}*")])
