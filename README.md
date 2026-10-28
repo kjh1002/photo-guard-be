@@ -56,8 +56,7 @@ PG_CLI_URL=... .venv/bin/python scripts/smoke.py http://localhost:8080   # compo
 - GitHub Actions `.github/workflows/ci.yml`: push·PR마다 `scripts/check.sh`. `main` push면 서버(`/opt/photoguard/be`)로 rsync 후 `scripts/deploy.sh` 실행.
 - 서버 구성: `docker compose --profile prod` = Caddy(TLS 자동 발급, 프론트 정적 파일, `/api` 프록시) + nginx + api + PostgreSQL + Redis.
 - 서버 `.env`는 최초 배포 때 `gen-env.sh`로 생성되고 이후 보존된다. 레포 Secrets/Variables: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SITE`, `DEPLOY_KNOWN_HOSTS`.
-- `migrate`는 스키마 생성과 권한 수렴(`migrations/security.sql`)만 한다. v0 참조 앱 스키마·역할 제거는 일회성
-  `python -m app.cli drop-legacy-schemas --yes`(`migrations/2026-10-13_drop_reference_app.sql`, partners가 비어 있을 때만). 운영 서버는 적용 완료.
+- `migrate`는 스키마 생성(`create_all` + `migrations/sessions_columns.sql`)과 권한 수렴(`migrations/security.sql`)만 한다. 멱등이라 매 배포마다 실행한다.
 - 세션 원장 보존 90일: `docker compose run --rm --no-deps -e PG_CLI_URL=... api python -m app.cli purge-sessions`를 cron으로 매일.
 - 단일 워커 기준 상한(업로드 슬롯 4·정규화 2·콜백 20초). 워커·복제 수를 늘리면 전체 상한도 그만큼 는다.
 - 로컬에서 운영 구성 확인: `SITE_ADDRESS=localhost FE_DIST=../photo-guard-fe/dist docker compose --profile prod up -d` → https://localhost (내부 CA).

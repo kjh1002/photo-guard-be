@@ -8,7 +8,6 @@
     python -m app.cli rotate-webhook-secret <partner_id>
     python -m app.cli suspend-partner <partner_id>
     python -m app.cli purge-sessions                      # 보존기간(90일) 지난 세션 삭제. cron으로 매일 실행
-    python -m app.cli drop-legacy-schemas --yes           # 일회성: v0 참조 앱 스키마·역할 제거 (partners가 비어 있을 때만)
 
 발급 출력(api_key·webhook_secret)은 표준출력에 1회뿐이다(로그 아님). 운영자는 이 출력이 CI·작업 기록에 남지 않게 한다.
 스크립트(smoke·demo)는 `create_partner(args, emit=False)`로 호출해 발급값을 출력하지 않고 반환값만 쓴다.
@@ -25,7 +24,7 @@ from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import create_engine, delete, func, select, text
+from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.orm import Session as DbSession
 
 from app.core.config import get_settings, test_partners_allowed
@@ -36,10 +35,7 @@ from app.models import Base, Partner, Session
 
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
 SECURITY_SQL = MIGRATIONS / "security.sql"
-COLUMNS_SQL = MIGRATIONS / "2026-10-13_sessions_r7.sql"  # 기존 테이블 열 추가 (멱등)
-DROP_LEGACY_SQL = MIGRATIONS / "2026-10-13_drop_reference_app.sql"
-LEGACY_SCHEMAS = ("identity", "consent", "photo", "dist", "audit", "sec")
-LEGACY_ROLES = ("svc_identity", "svc_consent", "svc_photo", "svc_distribution", "svc_verdict", "svc_notification")
+COLUMNS_SQL = MIGRATIONS / "sessions_columns.sql"  # 기존 테이블 열 추가 (멱등)
 KEY_OVERLAP = timedelta(hours=24)
 _PARTNER_ID = re.compile(r"cp_[0-9a-f]{8}")
 
@@ -100,28 +96,6 @@ def migrate(_args) -> None:
             conn.connection.driver_connection.execute(sql.read_text(encoding="utf-8"))
     log.info("migrated")
 
-
-def drop_legacy_schemas(args) -> None:
-    """일회성 전환: v0 참조 앱의 스키마 6개·역할 6개를 제거한다 (migrate와 분리된 파괴 작업, R7 F10).
-
-    대상 DB에 이미 제휴사가 등록돼 있으면 운영 중인 DB로 보고 중단한다. 지울 대상을 먼저 로그에 남긴다.
-    지정 스키마 밖의 객체는 건드리지 않는다 (DROP OWNED 없음, R8 F10): 스키마 CASCADE → public·DB 권한 회수 → DROP ROLE,
-    역할이 다른 객체를 아직 소유하면 NOTICE만 남기고 건너뛴다.
-    """
-    if not args.yes:
-        sys.exit("destructive: re-run with --yes after taking a backup")
-    engine = admin_engine()
-    with engine.begin() as conn:
-        if conn.execute(text("SELECT to_regclass('public.partners') IS NOT NULL")).scalar_one() and \
-                conn.execute(text("SELECT count(*) FROM partners")).scalar_one():
-            sys.exit("refusing: partners table is not empty (this database is in use)")
-        schemas = conn.execute(text("SELECT nspname FROM pg_namespace WHERE nspname = ANY(:names)"),
-                               {"names": list(LEGACY_SCHEMAS)}).scalars().all()
-        roles = conn.execute(text("SELECT rolname FROM pg_roles WHERE rolname = ANY(:names)"),
-                             {"names": list(LEGACY_ROLES)}).scalars().all()
-        log.info("dropping schemas=%s roles=%s", sorted(schemas), sorted(roles))
-        conn.connection.driver_connection.execute(DROP_LEGACY_SQL.read_text(encoding="utf-8"))  # 고정 SQL, 파라미터 없음
-    log.info("legacy schemas dropped")
 
 
 def _guard_test_env(env: str) -> None:
@@ -300,9 +274,6 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=trace)
     p.add_argument("file")
     p.add_argument("--partner", dest="partner_id", type=_partner_id, default=None)
-    p = sub.add_parser("drop-legacy-schemas")
-    p.add_argument("--yes", action="store_true", help="백업을 확인했고 구 스키마·역할을 지운다")
-    p.set_defaults(fn=drop_legacy_schemas)
     args = parser.parse_args(argv)
     logging.basicConfig(format="%(message)s", level=logging.INFO)
     args.fn(args)
