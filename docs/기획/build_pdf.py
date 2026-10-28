@@ -47,13 +47,26 @@ items = dict(re.findall(r'<tr>\s*<td>(.*?)</td>\s*<td>(.*?)</td>\s*</tr>', metad
 required = ['팀명', '개발언어', '프로젝트 소개', '팀원별 역할']
 if not all(key in items for key in required):
     raise SystemExit('원고의 표지 정보가 누락되었습니다.')
+TEAM_LINES = [
+    '퍼플팀은 보안을 설계 단계부터 고려하며 서비스 기획, 보안 정책 수립, 프론트엔드·백엔드 개발, 보안 검증 및 인프라 구축까지 전 과정을 협업하여 진행했습니다. '
+    '각자의 전문 영역을 바탕으로 기능을 구현하는 동시에, 서비스 전반의 보안 위협을 함께 분석하고 검증했습니다.',
+    '· 공동: 서비스 기획 및 요구사항 정의, 개발·보안 아키텍처 설계, 위협 모델링, 보안 정책 수립, 서비스 간 연동 및 통합 테스트',
+    '· 김준혁 (백엔드·인프라·보안): FastAPI 기반 보안 게이트웨이 개발(세션·동의 규칙 재검증, 업로드 검증, 서명 콜백), '
+    '제휴사 연동 SDK 구현(API 키 관리 및 서버 IP 검증, 연동 가이드 작성), '
+    'OCI 기반 클라우드 인프라 구축 및 배포(Terraform, Bastion·Vault, Cloudflare, 셀프 호스티드 러너), CI 파이프라인 구성, '
+    '편집기·얼굴 탐지 초기 기능 구현, 자동화 테스트 110건 작성, 외부 보안 점검 결과에 따른 취약점 조치 및 SBOM 관리',
+    '· 팀원 A (프론트엔드·UI/UX·사진 보호): 화면 및 UI/UX 설계·구현(사진 검수 4단계, 디자인 토큰·브랜드 설계), '
+    '제휴사 참조 웹 서비스 구현 및 별도 서버 배포(도담도담, Caddy·TLS), '
+    '사진 비가시표식 설계·구현 및 성능 측정(2단 Haar + DCT, 변형 조건 100회 중 100회 조회 성공, PSNR 41.8dB), '
+    '얼굴 탐지 성능 개선(2단계 재검증으로 오탐 18건에서 0건으로 개선, 측정 하네스 구현)',
+]
 cover = f'''<section class="cover"><div class="cover-title">소프트웨어개발보안경진대회 개발기획서</div>
 <table class="cover-table"><colgroup><col style="width:19%"><col style="width:30%"><col style="width:19%"><col style="width:32%"></colgroup>
 <tr><th>지원트랙</th><td colspan="3"><b>☑ 트랙A : 자유주제 부문</b>　　　 ☐ 트랙B : 기술혁신 부문<br>☐ 트랙C : 공공활용 부문</td></tr>
 <tr><th>팀명</th><td>{items['팀명']}</td><th>개발언어</th><td>{items['개발언어']}</td></tr>
 <tr><th>프로젝트명</th><td colspan="3">{project}</td></tr>
 <tr><th>프로젝트 소개</th><td colspan="3">{items['프로젝트 소개']}</td></tr>
-<tr><th>팀 소개 및<br>팀원별 역할</th><td colspan="3">2인 팀이 설계 검토와 통합 시연을 공동 수행한다.<br>팀원 A: 프론트엔드·사진 편집기·UX<br>팀원 B: 백엔드·연동 SDK·인프라·보안 검증</td></tr></table>
+<tr><th>팀 소개 및<br>팀원별 역할</th><td colspan="3">{"<br><br>".join(TEAM_LINES)}</td></tr></table>
 <p class="cover-note">※ 본문 화면의 사진 속 인물은 AI로 생성한 가상 인물이며 실제 아동이 아닙니다.</p>
 </section>'''
 body = cover + body[m.end():]
@@ -98,6 +111,12 @@ body, note_count = re.subn(r'(?=<h3[^>]*>B\.2 )', lambda _: notes, body, count=1
 if not references or note_count != 1:
     raise SystemExit('외부 참고자료 또는 부록 위치를 찾을 수 없습니다.')
 
+# SVG 그림은 글자가 벡터로 남도록 본문에 직접 넣는다.
+def inline_svg(m):
+    svg = (src.parent / html.unescape(m.group(1))).read_text(encoding='utf-8')
+    return '<div class="svgfig">' + svg + '</div>'
+body = re.sub(r'<img src="(img/[^"]+\.svg)"[^>]*>', inline_svg, body)
+
 # 2.3 구현 화면은 높이를 제한해 한 쪽에 두 장이 들어가게 한다.
 body = re.sub(r'<img src="img/round2/([^"]+\.jpg)"', r'<img class="shot" src="img/round2/\1"', body)
 
@@ -139,7 +158,7 @@ table:not(.cover-table) th, table:not(.cover-table) td { border:0.6pt solid #777
 table:not(.cover-table) th { background:#e9e9e9; text-align:left; }
 table.owasp, table.flow, table.scenarios, table.roadmap, table.benefits, table.threat-model, table.security-method, table.security-results { table-layout:fixed; }
 thead { display:table-header-group; } tr { break-inside:avoid; }
-img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; } img.shot { max-height:95mm; }
+img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; } img.shot { max-height:95mm; } .svgfig { break-inside:avoid; margin:8pt auto; } .svgfig svg { width:100%; height:auto; display:block; }
 pre { font-family:Menlo,monospace; font-size:8.5pt; background:#f6f6f6; padding:6pt; white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid; }
 code { font-family:Menlo,monospace; font-size:0.9em; overflow-wrap:anywhere; }
 pre.mermaid { background:white; text-align:center; break-inside:avoid; } pre.mermaid svg { max-width:100%; max-height:180mm; height:auto; }
