@@ -98,6 +98,9 @@ body, note_count = re.subn(r'(?=<h3[^>]*>B\.2 )', lambda _: notes, body, count=1
 if not references or note_count != 1:
     raise SystemExit('외부 참고자료 또는 부록 위치를 찾을 수 없습니다.')
 
+# 2.3 구현 화면은 높이를 제한해 한 쪽에 두 장이 들어가게 한다.
+body = re.sub(r'<img src="img/round2/([^"]+\.jpg)"', r'<img class="shot" src="img/round2/\1"', body)
+
 body = re.sub(r'<h2([^>]*)>부록 A\.', r'<h2 class="appendix-start"\1>부록 A.', body, count=1)
 
 # 원본의 본문 양쪽 테두리: 장 제목은 테두리 밖에 둔다.
@@ -129,14 +132,14 @@ h2.appendix-start { break-before:page; }
 h3,h4 { font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; break-after:avoid; }
 h3.partner-start { break-before:page; }
 h3 { font-size:13.5pt; margin:14pt 0 6pt; padding-bottom:5pt; border-bottom:0.5pt solid #aaa; }
-h4 { font-size:12pt; margin:12pt 0 5pt; }
+h4 { font-size:12pt; margin:12pt 0 5pt; } h5 { font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:10.5pt; margin:10pt 0 4pt; break-after:avoid; }
 p { margin:5pt 0 9pt; text-align:left; }
 table:not(.cover-table) { border-collapse:collapse; width:100%; font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:9.5pt; line-height:1.45; margin:7pt 0 10pt; }
 table:not(.cover-table) th, table:not(.cover-table) td { border:0.6pt solid #777; padding:4pt; vertical-align:top; overflow-wrap:anywhere; }
 table:not(.cover-table) th { background:#e9e9e9; text-align:left; }
 table.owasp, table.flow, table.scenarios, table.roadmap, table.benefits, table.threat-model, table.security-method, table.security-results { table-layout:fixed; }
 thead { display:table-header-group; } tr { break-inside:avoid; }
-img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; }
+img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; } img.shot { max-height:95mm; }
 pre { font-family:Menlo,monospace; font-size:8.5pt; background:#f6f6f6; padding:6pt; white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid; }
 code { font-family:Menlo,monospace; font-size:0.9em; overflow-wrap:anywhere; }
 pre.mermaid { background:white; text-align:center; break-inside:avoid; } pre.mermaid svg { max-width:100%; max-height:180mm; height:auto; }
