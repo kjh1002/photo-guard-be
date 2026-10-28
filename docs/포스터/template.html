@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>우리반 사진 지킴이 포스터</title>
+<style>
+@font-face { font-family: "Pretendard"; src: url("../../../photo-guard-fe/node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2") format("woff2"); font-weight: 100 900; }
+:root { --ink:#1a1b2e; --muted:#5a5d7a; --line:#dcdcee; --accent:#5c59f3; --accent-2:#8b5cf6; --purple:#3b2a8f; --bg:#f6f6fb; --soft:#eeedfd; --ok:#1b8a5a; }
+* { box-sizing: border-box; }
+html, body { margin:0; width:2953px; height:3543px; background:#fff; font-family: Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color:var(--ink); letter-spacing:-0.01em; word-break: keep-all; }
+.poster { position:relative; width:2953px; height:3543px; overflow:hidden; display:flex; flex-direction:column; }
+.hero { background: linear-gradient(135deg, #2a1f73 0%, #4b3bc9 55%, #7c5cf6 100%); color:#fff; padding:80px 150px 76px; position:relative; }
+.hero .kicker { font-size:40px; font-weight:600; opacity:.85; letter-spacing:.02em; }
+.hero h1 { font-size:150px; font-weight:800; margin:18px 0 14px; line-height:1.05; display:flex; align-items:center; gap:40px; }
+.hero h1 img { width:150px; height:150px; filter: brightness(0) invert(1); }
+.hero .tag { font-size:52px; font-weight:500; line-height:1.35; opacity:.95; max-width:2400px; }
+.hero .team { position:absolute; right:150px; top:120px; text-align:right; }
+.hero .team b { display:block; font-size:72px; font-weight:800; }
+.hero .team span { font-size:36px; opacity:.85; }
+.hero .flow { margin-top:48px; display:grid; grid-template-columns: repeat(4, 1fr); gap:28px; }
+.hero .step { background:rgba(255,255,255,.14); border:2px solid rgba(255,255,255,.35); border-radius:12px; padding:30px 36px; }
+.hero .step i { display:inline-block; font-style:normal; font-weight:700; font-size:26px; letter-spacing:.04em; color:#fff; background:rgba(255,255,255,.22); border-radius:6px; padding:6px 14px; margin-bottom:14px; }
+.hero .step b { display:block; font-size:42px; font-weight:700; margin-bottom:8px; }
+.hero .step span { font-size:30px; line-height:1.42; opacity:.92; }
+.body { flex:1; padding:60px 160px 50px; display:flex; flex-direction:column; gap:44px; background:var(--bg); }
+h2 { font-size:60px; font-weight:800; margin:0 0 24px; display:flex; align-items:center; gap:20px; }
+h2::before { content:""; width:18px; height:64px; border-radius:4px; background:linear-gradient(var(--accent), var(--accent-2)); }
+.row { display:grid; gap:50px; }
+.cols-2 { grid-template-columns: 1.05fr 1fr; }
+.cols-3 { grid-template-columns: repeat(3, 1fr); }
+.card { background:#fff; border:2px solid var(--line); border-radius:14px; padding:40px 48px; box-shadow: 0 10px 40px rgba(60,50,150,.06); }
+.card h3 { font-size:46px; margin:0 0 16px; font-weight:800; color:var(--purple); }
+.card p, .card li { font-size:33px; line-height:1.5; color:var(--ink); margin:0; }
+.card ul { margin:0; padding-left:44px; }
+.card li + li { margin-top:14px; }
+.problem .big { display:grid; grid-template-columns: repeat(3, 1fr); gap:24px; margin-top:24px; }
+.problem .big div { background:var(--soft); border-radius:10px; padding:26px 26px; }
+.problem .big b { display:block; font-size:56px; font-weight:800; color:var(--accent); line-height:1.1; }
+.problem .big span { font-size:28px; color:var(--muted); line-height:1.35; display:block; margin-top:8px; }
+.shots { display:grid; grid-template-columns: repeat(3, 1fr); gap:40px; }
+.shot { background:#fff; border:2px solid var(--line); border-radius:14px; overflow:hidden; box-shadow:0 10px 40px rgba(60,50,150,.06); }
+.shot img { width:100%; display:block; aspect-ratio: 16/8.4; object-fit: contain; background:#f3f3fa; }
+.shot figcaption { padding:22px 32px 26px; font-size:31px; line-height:1.4; }
+.shot figcaption b { color:var(--purple); display:block; font-size:37px; margin-bottom:6px; }
+.sec { display:grid; grid-template-columns: repeat(3, 1fr); gap:34px; }
+.sec .card { padding:32px 40px; }
+.sec .card h3 { font-size:40px; display:flex; align-items:center; gap:16px; margin-bottom:12px; }
+.sec .card h3 em { font-style:normal; font-size:26px; font-weight:700; color:#fff; background:var(--accent); border-radius:8px; padding:5px 16px; }
+.sec .card p { font-size:30px; color:#2f3150; line-height:1.45; }
+.bottom { display:grid; grid-template-columns: 1fr 1.25fr; gap:40px; align-items:start; }
+.arch-card li + li { margin-top:18px; }
+.arch-card li b { color:var(--purple); margin-right:10px; }
+.stats { display:grid; grid-template-columns: repeat(3, 1fr); gap:22px; }
+.stats div { background:#fff; border:2px solid var(--line); border-radius:12px; padding:28px 28px; }
+.stats b { display:block; font-size:58px; font-weight:800; color:var(--accent); line-height:1.05; }
+.stats span { display:block; font-size:27px; color:var(--muted); margin-top:10px; line-height:1.35; }
+.footer { background:var(--ink); color:#fff; padding:40px 150px; display:flex; justify-content:space-between; align-items:center; font-size:32px; }
+.footer b { font-size:40px; }
+.footer .stack { opacity:.8; text-align:right; line-height:1.5; }
+.footer .stack small { display:block; font-size:26px; opacity:.7; }
+@page { size: 1000mm 1200mm; margin:0; }
+@media print { html, body { zoom: 1.28; } }
+.arch-card img { width:100%; display:block; border:2px solid var(--line); border-radius:10px; background:#fff; }
+.arch-card ul { margin:18px 0 0; }
+.variant-이미지형 .bottom { grid-template-columns: 1.45fr 1fr; }
+.variant-이미지형 .stats { grid-template-columns: 1fr 1fr; }
+.variant-이미지형 .stats div { padding:34px 30px; }
+.variant-이미지형 .stats b { font-size:64px; }
+.variant-이미지형 .stats span { font-size:29px; }
+.screens-text { display:grid; grid-template-columns: repeat(3, 1fr); gap:34px; }
+.screens-text .card h3 { font-size:42px; }
+.screens-text .card p { font-size:31px; color:#2f3150; }
+</style>
+<script>
+window.addEventListener('load', () => {
+  const H = 3543, hero = document.querySelector('.hero'), body = document.querySelector('.body'), footer = document.querySelector('.footer');
+  for (let i = 0; i < 3; i++) {
+    const avail = H - hero.getBoundingClientRect().height - footer.getBoundingClientRect().height;
+    const need = body.getBoundingClientRect().height;
+    const z = parseFloat(body.style.zoom || '1') * Math.min(1, avail / need);
+    body.style.zoom = z.toFixed(3);
+  }
+  document.body.dataset.fitted = body.style.zoom;
+});
+</script></head><body class="variant-{{VARIANT}}"><div class="poster">
+<section class="hero">
+  <div class="kicker">2026 소프트웨어 개발보안 경진대회 · 트랙 A 자유주제</div>
+  <h1><img src="../../../photo-guard-fe/public/favicon.svg" alt="">우리반 사진 지킴이</h1>
+  <div class="tag">선생님이 검수한 사진만, 동의한 아이만 보이게 — 기존 알림장에 결제창처럼 끼우는 <b>아동 사진 가림 게이트웨이</b></div>
+  <div class="team"><b>퍼플팀</b><span>프론트엔드·편집기·UX / 백엔드·연동 SDK·인프라·보안</span></div>
+  <div class="flow">
+    <div class="step"><i>제휴사 알림장</i><b>세션 발급 · 화면 호출</b><span>제휴사 서버가 API 키로 세션을 만들고 교사 브라우저를 사진지킴이 화면으로 보냅니다</span></div>
+    <div class="step"><i>교사 브라우저</i><b>탐지 · 가림 · 검수</b><span>얼굴 자동 탐지 → 기본 가림 → 놓친 얼굴·명찰·현수막 직접 가림. 원본은 기기 밖으로 나가지 않습니다</span></div>
+    <div class="step"><i>사진지킴이 서버</i><b>규칙 재검증 · 정규화</b><span>동의 스냅샷으로 노출 규칙을 다시 검사하고 메타데이터 제거·재인코딩 뒤 비가시 표식을 넣습니다</span></div>
+    <div class="step"><i>제휴사 콜백</i><b>서명 전달 · 저장 확인</b><span>HMAC 서명·사진 해시·고정 전달 ID로 제휴사 저장을 확인한 뒤 알림장으로 복귀합니다</span></div>
+  </div>
+</section>
+<div class="body">
+  <div class="row cols-2">
+    <div class="card problem"><h3>왜 필요한가</h3>
+      <p>학급 단체 사진 한 장에는 여러 아이의 얼굴, 명찰, 반 이름, 현수막이 함께 담깁니다. 동의하지 않은 아이를 가리고 배경까지 검수하는 일이 교사의 수작업으로 남아 있고, 한 번 공개된 사진은 회수할 수 없습니다.</p>
+      <div class="big">
+        <div><b>86.1%</b><span>자녀 사진을 SNS에 올린 경험이 있는 부모 (세이브더칠드런, 2021)</span></div>
+        <div><b>196건</b><span>학교 딥페이크 피해 신고, 2024년 1~8월 (교육부)</span></div>
+        <div><b>0장</b><span>우리 서버에 저장되는 사진 — 원본도, 결과물도 남기지 않는 설계</span></div>
+      </div>
+    </div>
+    <div class="card"><h3>무엇이 다른가</h3>
+      <ul>
+        <li><b>연결형</b> — 자체 회원·앨범을 만들지 않고 제휴사의 계정·학급·동의 정보를 그대로 씁니다. API 키·웹훅 비밀·IP 등록만으로 도입합니다.</li>
+        <li><b>기본 가림</b> — 탐지된 얼굴은 모두 가린 상태에서 시작하고, 단체 사진은 동의한 아이만 서버가 노출을 허용합니다.</li>
+        <li><b>전달 확정</b> — 서명·해시·멱등 ID·저장 ACK까지 확인해야 완료로 기록합니다. 불확실하면 별도 상태로 남깁니다.</li>
+        <li><b>출처 조회</b> — 결과 사진마다 세션별 비가시 표식을 넣어, 유출 사진이 어느 처리 세션에서 나왔는지 제휴사가 조회할 수 있습니다.</li>
+      </ul>
+    </div>
+  </div>
+{{SCREENS}}
+  <div>
+    <h2>보안약점을 설계로 막았습니다</h2>
+    <div class="sec">
+      <div class="card"><h3><em>인증</em>라우트 전수 강제</h3><p>모든 라우트가 제휴사 Bearer 키 또는 세션 토큰 중 정확히 하나를 선언해야 기동됩니다. 인증 빠진 API가 생길 수 없습니다.</p></div>
+      <div class="card"><h3><em>상태</em>조건부 전이 원장</h3><p>세션 상태는 PostgreSQL 조건부 UPDATE로만 바뀝니다. 동시 완료·취소·만료가 겹쳐도 한 요청만 진행합니다.</p></div>
+      <div class="card"><h3><em>입력</em>서버 재검증</h3><p>허용 모드·아동 목록·중복 ID·단체 동의·개별 1명·검수 확인값을 서버가 다시 검사합니다. 브라우저 조작으로 미동의 아이를 노출할 수 없습니다.</p></div>
+      <div class="card"><h3><em>격리</em>이미지 처리 분리</h3><p>디코딩·정규화는 비밀을 지운 별도 프로세스에서 10초·1 GiB 제한으로 실행하고, 결과는 고정 형식 바이트로만 받습니다.</p></div>
+      <div class="card"><h3><em>외부</em>SSRF 없는 콜백</h3><p>운영 콜백은 HTTPS·공인 IP만. 접속 시점에 DNS를 다시 검사해 그 IP로 연결하고 리다이렉트는 따르지 않습니다.</p></div>
+      <div class="card"><h3><em>비밀</em>최소 권한</h3><p>API 키·토큰은 HMAC 해시로, 웹훅 비밀은 AES-GCM으로 저장. DB 역할을 조회·운영·관리자로 나누고 비밀은 Vault에서만 읽습니다.</p></div>
+    </div>
+  </div>
+  <div class="bottom">
+{{OPS}}
+    <div><h2>검증</h2>
+      <div class="stats">
+        <div><b>126</b><span>통합 시험 전부 통과 (DB·Redis·콜백 포함)</span></div>
+        <div><b>6종</b><span>푸시마다 ruff·bandit·semgrep·pip-audit·gitleaks·SBOM</span></div>
+        <div><b>100/100</b><span>비가시 표식 식별, 7가지 변형 조건 (오탐 0)</span></div>
+        <div><b>41.8 dB</b><span>표식 삽입 후 PSNR — 보이는 화질 변화 없음</span></div>
+        <div><b>2건 조치</b><span>외부 보안점검 확정 항목 전부 반영</span></div>
+        <div><b>0 저장</b><span>사진·아동 이름은 서버에 남기지 않음</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="footer"><div><b>퍼플팀</b> · 우리반 사진 지킴이 &nbsp;|&nbsp; 2026 소프트웨어 개발보안 경진대회 트랙 A</div><div class="stack">Python · FastAPI · PostgreSQL · Redis · React · MediaPipe · Docker · OCI · Cloudflare<small>github.com/2026-KISA-PURPLETEAM</small></div></div>
+</div></body></html>
