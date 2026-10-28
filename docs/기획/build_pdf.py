@@ -15,10 +15,22 @@ with tempfile.NamedTemporaryFile(suffix='.html') as tmp:
 body = re.sub(r'<pre><code class="language-mermaid">(.*?)</code></pre>',
               lambda m: '<pre class="mermaid">' + m.group(1) + '</pre>', body, flags=re.S)
 
-body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>OWASP 항목</th>)', r'<table class="owasp"><colgroup><col style="width:16%"><col style="width:18%"><col style="width:36%"><col style="width:30%"></colgroup>\1', body)
+body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>OWASP 항목</th>)', r'<table class="owasp"><colgroup><col style="width:18%"><col style="width:50%"><col style="width:32%"></colgroup>\1', body)
 
 # 사용자 흐름 표의 단계 이름이 한 줄에 들어가도록 첫 열을 확보한다.
 body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>단계</th>\s*<th>현재 구현</th>)', r'<table class="flow"><colgroup><col style="width:15%"><col style="width:42.5%"><col style="width:42.5%"></colgroup>\1', body)
+
+# 향후 확장 계획의 우선순위가 한 줄에 보이도록 열 너비를 배분한다.
+body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>우선순위</th>)', r'<table class="roadmap"><colgroup><col style="width:13%"><col style="width:44%"><col style="width:43%"></colgroup>\1', body)
+
+# 기대효과 표에서 대상 이름을 읽기 쉽게 표시한다.
+body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>대상</th>\s*<th>기대효과</th>)', r'<table class="benefits"><colgroup><col style="width:15%"><col style="width:43%"><col style="width:42%"></colgroup>\1', body)
+
+# 문제 유형과 원칙 이름을 알아보기 쉽게 열 너비를 배분한다.
+body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>문제 유형</th>)', r'<table class="security-method"><colgroup><col style="width:23%"><col style="width:23%"><col style="width:54%"></colgroup>\1', body)
+
+# 위협 모델의 데이터 경계를 읽기 쉽게 열 너비를 배분한다.
+body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>데이터 흐름·경계</th>)', r'<table class="threat-model"><colgroup><col style="width:23%"><col style="width:37%"><col style="width:40%"></colgroup>\1', body)
 
 # 시나리오의 상황과 단계별 흐름을 구분해 열 너비를 배분한다.
 body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>활용 상황</th>)', r'<table class="scenarios"><colgroup><col style="width:19%"><col style="width:26%"><col style="width:29%"><col style="width:26%"></colgroup>\1', body)
@@ -55,6 +67,36 @@ if body.count('class="chapter-title"') != 3 or 'class="toc"' not in body:
 # 2.9의 제목·도입문과 첫 다이어그램을 같은 쪽에서 시작한다.
 body = re.sub(r'<h3([^>]*)>2\.9 제휴사 연동 과정과 도입 가이드</h3>', r'<h3 class="partner-start"\1>2.9 제휴사 연동 과정과 도입 가이드</h3>', body, count=1)
 
+# 본문 외부 자료는 번호로 표시하고 부록 B에 출처와 원문 주소를 모은다.
+references = []
+reference_numbers = {}
+def cite(match):
+    url = html.unescape(match.group(1))
+    if url not in reference_numbers:
+        label = html.unescape(re.sub(r'<[^>]+>', '', match.group(2))).strip()
+        row_start = body.rfind('<tr>', 0, match.start())
+        row_end = body.rfind('</tr>', 0, match.start())
+        if row_start > row_end:
+            cell = re.search(r'<td>(.*?)</td>', body[row_start:match.start()], re.S)
+            if cell:
+                context = html.unescape(re.sub(r'<[^>]+>', '', cell.group(1))).strip()
+                label = f'{context} — {label}'
+        references.append((label, url))
+        reference_numbers[url] = len(references)
+    number = reference_numbers[url]
+    return f'<sup class="citation"><a href="#source-{number}">{number}</a></sup>'
+
+body = re.sub(r'<a href="(https?://[^"]+)"[^>]*>(.*?)</a>', cite, body, flags=re.S)
+notes = '<h4>외부 참고자료 (미주)</h4><ol class="endnotes">' + ''.join(
+    f'<li id="source-{i}"><a href="{html.escape(url, quote=True)}">{html.escape(label)}</a><br><span>{html.escape(url)}</span></li>'
+    for i, (label, url) in enumerate(references, 1)
+) + '</ol>'
+body, note_count = re.subn(r'(?=<h3[^>]*>B\.2 )', lambda _: notes, body, count=1)
+if not references or note_count != 1:
+    raise SystemExit('외부 참고자료 또는 부록 위치를 찾을 수 없습니다.')
+
+body = re.sub(r'<h2([^>]*)>부록 A\.', r'<h2 class="appendix-start"\1>부록 A.', body, count=1)
+
 # 원본의 본문 양쪽 테두리: 장 제목은 테두리 밖에 둔다.
 parts = re.split(r'(<h2 class="chapter-title">.*?</h2>|<h2[^>]*>부록 [AB]\..*?</h2>)', body, flags=re.S)
 if len(parts) < 7:
@@ -76,6 +118,7 @@ body { margin:0; }
 .toc ol { padding-left:20pt; } .toc li { margin:5pt 0; } .toc ul { margin:3pt 0 9pt; padding-left:17pt; }
 .toc p { margin:7pt 0; }
 .chapter-title, body > h2 { font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:17pt; font-weight:normal; margin:18pt 0 8pt; break-after:avoid; }
+h2.appendix-start { break-before:page; }
 .number { display:inline-block; font-size:11pt; line-height:14pt; width:14pt; text-align:center; border:0.7pt solid #333; vertical-align:2pt; }
 .section-body { border-left:0.6pt solid #777; border-right:0.6pt solid #777; padding:0 9pt; box-decoration-break:clone; -webkit-box-decoration-break:clone; }
 .section-body::before { content:""; display:block; border-top:0.6pt solid #777; margin:0 -9pt; }
@@ -88,13 +131,16 @@ p { margin:5pt 0 9pt; text-align:left; }
 table:not(.cover-table) { border-collapse:collapse; width:100%; font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:9.5pt; line-height:1.45; margin:7pt 0 10pt; }
 table:not(.cover-table) th, table:not(.cover-table) td { border:0.6pt solid #777; padding:4pt; vertical-align:top; overflow-wrap:anywhere; }
 table:not(.cover-table) th { background:#e9e9e9; text-align:left; }
-table.owasp, table.flow, table.scenarios { table-layout:fixed; }
+table.owasp, table.flow, table.scenarios, table.roadmap, table.benefits, table.threat-model, table.security-method { table-layout:fixed; }
 thead { display:table-header-group; } tr { break-inside:avoid; }
 img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; }
 pre { font-family:Menlo,monospace; font-size:8.5pt; background:#f6f6f6; padding:6pt; white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid; }
 code { font-family:Menlo,monospace; font-size:0.9em; overflow-wrap:anywhere; }
 pre.mermaid { background:white; text-align:center; break-inside:avoid; } pre.mermaid svg { max-width:100%; max-height:180mm; height:auto; }
-a { color:#234f82; text-decoration:none; } blockquote { border-left:2pt solid #999; padding-left:8pt; margin-left:0; }
+a { color:#234f82; text-decoration:none; }
+.citation { font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:8pt; margin-left:1pt; }
+.endnotes { font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:9pt; line-height:1.45; padding-left:20pt; }
+.endnotes li { margin:5pt 0; break-inside:avoid; } .endnotes span { color:#555; overflow-wrap:anywhere; } blockquote { border-left:2pt solid #999; padding-left:8pt; margin-left:0; }
 '''
 page = f'''<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>{html.escape(out.stem)}</title><style>{CSS}</style>
 <script type="module">
