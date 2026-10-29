@@ -6,8 +6,8 @@ cd "$(git rev-parse --show-toplevel)"
 git switch -C submission origin/main >/dev/null
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 q() { git -c core.quotepath=off "$@"; }
-q rm -rq --ignore-unmatch infra .github tests docs CLAUDE.md .gitleaksignore requirements-dev.txt ruff.toml deploy/Caddyfile \
-  scripts/check.sh scripts/deploy.sh scripts/demo_host.py scripts/smoke.py scripts/wm_bench.py \
+q rm -rq --ignore-unmatch infra .github tests docs CLAUDE.md .gitleaksignore requirements-dev.txt ruff.toml \
+  scripts/check.sh scripts/demo_host.py scripts/smoke.py scripts/wm_bench.py \
   scripts/make-submission.sh scripts/strip-comments.py scripts/strip-comments.mjs \
   sdk/python/test_photoguard_partner.py sdk/python/README.md README.md
 python3 "$here/strip-comments.py" .

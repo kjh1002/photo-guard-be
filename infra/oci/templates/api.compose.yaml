@@ -23,7 +23,15 @@ services:
     image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
     restart: unless-stopped
     command: [nginx, -c, /etc/photoguard/nginx.conf, -g, 'daemon off;']
-    volumes: [./nginx.conf:/etc/photoguard/nginx.conf:ro, ./fe:/srv/fe:ro]
+    # 설정은 디렉터리로 마운트 (nginx.conf + realip.conf; 파일 교체가 컨테이너에 보이도록). push-nginx.sh 가 갱신·reload
+    volumes: [./nginx:/etc/photoguard:ro, ./fe:/srv/fe:ro]
+    user: '101:101'
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    pids_limit: 128
     ports: ['${PRIVATE_IP}:8080:8080']
     depends_on:
       api: {condition: service_healthy}

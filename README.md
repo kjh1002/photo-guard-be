@@ -29,18 +29,22 @@ docs/examples/receiver_example.py  제휴사 수신 예제 (연동가이드 §4�
 Docker가 필요합니다.
 
 ```bash
-./scripts/gen-env.sh                      # 비밀값을 무작위 생성해 .env 작성 (커밋·제출 금지)
+./scripts/gen-env.sh                      # 비밀값을 무작위 생성해 .env 작성 (커밋·제출 금지). COMPOSE_FILE·FE_DIST·시험 제휴사 허용도 여기에
+(cd ../photo-guard-fe && npm ci && npm run build)   # 화면 정적 파일 → .env 의 FE_DIST (nginx 가 /srv/fe 로 서빙)
 docker compose up -d postgres redis
 set -a; . ./.env; set +a
 PG_ADMIN_URL="postgresql+psycopg://$POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:5432/$POSTGRES_DB" \
   .venv/bin/python -m app.cli migrate     # 스키마·역할별 권한
-docker compose up -d --build              # nginx(:8080) + api   ← .env를 source한 셸에서 실행하지 말 것 (따옴표 손실)
+docker compose up -d --build              # nginx(:8080, 화면 + /api) + api   ← .env를 source한 셸에서 실행하지 말 것 (따옴표 손실)
 ```
+`compose.yaml`은 운영 노드와 같은 모양(api·nginx 하드닝, 포트 비공개)이고, PostgreSQL·Redis 컨테이너와 localhost 포트는
+`compose.dev.yaml`이 덧붙인다(.env 의 `COMPOSE_FILE`). nginx 설정 `deploy/nginx.conf`는 운영과 한 파일이며 환경 차이는
+`realip.conf` 조각뿐이다 (로컬 `deploy/realip.conf` = 비어 있음, 운영 `infra/oci/templates/realip.conf`).
 제휴사 등록(테스트용 예):
 ```bash
 PG_CLI_URL="postgresql+psycopg://svc_cli:$SVC_CLI_DB_PASSWORD@127.0.0.1:5432/$POSTGRES_DB" \
   .venv/bin/python -m app.cli create-partner --name 테스트알림장 --env test \
-  --callback http://host.docker.internal:9000/photoguard/result --return http://localhost:5173/return
+  --callback http://host.docker.internal:9000/photoguard/result --return http://localhost:8080/return
 ```
 
 ## 점검
@@ -53,13 +57,12 @@ PG_CLI_URL=... .venv/bin/python scripts/smoke.py http://localhost:8080   # compo
   Linux 서버는 `--callback-host 172.17.0.1`(docker0).
 
 ## 배포 (CI/CD)
-- GitHub Actions `.github/workflows/ci.yml`: push·PR마다 `scripts/check.sh`. `main` push면 서버(`/opt/photoguard/be`)로 rsync 후 `scripts/deploy.sh` 실행.
-- 서버 구성: `docker compose --profile prod` = Caddy(TLS 자동 발급, 프론트 정적 파일, `/api` 프록시) + nginx + api + PostgreSQL + Redis.
-- 서버 `.env`는 최초 배포 때 `gen-env.sh`로 생성되고 이후 보존된다. 레포 Secrets/Variables: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SITE`, `DEPLOY_KNOWN_HOSTS`.
+- GitHub Actions `.github/workflows/ci.yml`: push·PR마다 설정 검증(compose 렌더링, nginx -t 로컬·운영 조각)과 `scripts/check.sh`.
+  배포는 사람이 실행하는 Run workflow → `infra/oci/scripts/deploy.sh` (이미지 롤링 교체 + `deploy/nginx.conf` 푸시·reload + 화면 파일).
+- 운영 구성: Cloudflare → OCI LB → nginx(비루트·읽기 전용) → api 컨테이너, PostgreSQL·Redis는 별도 노드. 상세 `infra/oci/README.md`.
 - `migrate`는 스키마 생성(`create_all` + `migrations/sessions_columns.sql`)과 권한 수렴(`migrations/security.sql`)만 한다. 멱등이라 매 배포마다 실행한다.
 - 세션 원장 보존 90일: `docker compose run --rm --no-deps -e PG_CLI_URL=... api python -m app.cli purge-sessions`를 cron으로 매일.
 - 단일 워커 기준 상한(업로드 슬롯 4·정규화 2·콜백 20초). 워커·복제 수를 늘리면 전체 상한도 그만큼 는다.
-- 로컬에서 운영 구성 확인: `SITE_ADDRESS=localhost FE_DIST=../photo-guard-fe/dist docker compose --profile prod up -d` → https://localhost (내부 CA).
 
 ## 제출
 소스 제출은 `git archive --format=zip HEAD > photo-guard-be.zip` 으로만 만듭니다. (`.env`, `.venv`, `.review` 등 비밀·로컬 파일 제외)

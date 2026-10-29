@@ -45,7 +45,7 @@ resource "oci_core_instance" "node" {
     user_data = base64encode("#cloud-config\n${yamlencode({
       package_update = true
       packages       = ["docker.io", "docker-compose-v2", "python3-venv", "curl", "iptables-persistent"]
-      # 보안점검 2026-10-21 #3: 배포 전용 계정 deploy — sudo는 release.sh·push-fe.sh 두 명령뿐 (ubuntu 계정은 운영자 Bastion 접속용)
+      # 보안점검 2026-10-21 #3: 배포 전용 계정 deploy — sudo는 release.sh·push-fe.sh·push-nginx.sh 세 명령뿐 (ubuntu 계정은 운영자 Bastion 접속용)
       users = ["default", { name = "deploy", shell = "/bin/bash", lock_passwd = true,
       ssh_authorized_keys = compact([trimspace(var.runner_ssh_public_key)]) }]
       write_files = [
@@ -56,7 +56,9 @@ resource "oci_core_instance" "node" {
         { path = "/opt/photoguard/fetch-secret.py", permissions = "0700", content = file("${path.module}/templates/fetch-secret.py") },
         { path = "/opt/photoguard/node.json", permissions = "0600", content = jsonencode({ role = each.value.role, secret_id = oci_vault_secret.node[each.value.role].id, region = var.region, private_ip = each.value.ip }) },
         { path = "/opt/photoguard/compose.yaml", permissions = "0600", content = file("${path.module}/templates/${each.value.role}.compose.yaml") },
-        { path = "/opt/photoguard/nginx.conf", permissions = "0644", content = file("${path.module}/templates/nginx.conf") },
+        { path = "/opt/photoguard/bin/push-nginx.sh", permissions = "0755", content = file("${path.module}/templates/push-nginx.sh") },
+        { path = "/opt/photoguard/nginx/nginx.conf", permissions = "0644", content = file("${path.module}/../../deploy/nginx.conf") },
+        { path = "/opt/photoguard/nginx/realip.conf", permissions = "0644", content = file("${path.module}/templates/realip.conf") },
         { path = "/opt/photoguard/db-init.sh", permissions = "0644", content = file("${path.module}/templates/db-init.sh") },
         { path = "/opt/photoguard/replica.sh", permissions = "0755", content = file("${path.module}/templates/replica.sh") },
         { path = "/etc/systemd/system/photoguard-purge.service", permissions = "0644", content = file("${path.module}/templates/photoguard-purge.service") },

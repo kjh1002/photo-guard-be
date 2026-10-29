@@ -34,15 +34,19 @@ lb_backend() { # <ip> <drain true|false>
 push_fe() { # 고정 스크립트(sudoers 허용 목록)로만 푼다. 컨테이너가 ./fe 를 바인드 마운트하므로 제자리에 풀고, 해시 이름이라 묵은 파일은 무해
   tar -czf - -C "$FE_DIST" . | connect "$1" sudo /opt/photoguard/bin/push-fe.sh
 }
+push_nginx() { # 레포의 deploy/nginx.conf(운영·로컬 공통) + 운영 realip 조각. 노드에서 nginx -t 통과 시에만 교체·reload
+  tar -czf - -C "$root/../../deploy" nginx.conf -C "$root/templates" realip.conf | connect "$1" sudo /opt/photoguard/bin/push-nginx.sh
+}
 # CI concurrency 또는 운영자 1인이 실행. 서로 다른 호스트에서 동시 실행 금지.
 [[ "${FE_ONLY:-}" == 1 ]] || connect db1 sudo /opt/photoguard/release.sh "$image" < "$archive"
 for node in $(jq -r '.nodes | to_entries[] | select(.value.role == "api") | .key' <<<"$config" | sort); do
   ip=$(jq -r --arg n "$node" '.nodes[$n].ip' <<<"$config")
-  if [[ "${FE_ONLY:-}" == 1 ]]; then push_fe "$node"; echo "$node fe updated"; continue; fi
+  if [[ "${FE_ONLY:-}" == 1 ]]; then push_fe "$node"; push_nginx "$node"; echo "$node fe/nginx updated"; continue; fi
   lb_backend "$ip" true
   echo "$node drained; waiting ${drain_seconds}s for in-flight requests"
   sleep "$drain_seconds"
   # 실패하면 drain 유지, 다음 노드는 건드리지 않는다. 상태를 숨기는 자동 재등록 없음.
+  push_nginx "$node"
   connect "$node" sudo /opt/photoguard/release.sh "$image" < "$archive"
   [[ -z "${FE_DIST:-}" ]] || push_fe "$node"
   lb_backend "$ip" false

@@ -172,3 +172,13 @@ terraform -chdir=infra/oci test
 runtime 시험은 별도 Docker 프로젝트/네트워크(`10.231.253.0/24`, 로컬에서 미사용이어야 함)/임시 볼륨에서 primary·standby를 띄워 PostgreSQL 쓰기 복제와 standby 상태, Redis 복제, nginx 문법을 확인하고 종료 시 정리한다. 실제 OCI 재고·서비스 한도·IAM 전파·Cloudflare 도메인·실클라우드 연결은 본인 계정에서 첫 apply 후 검증해야 한다.
 
 참고: [OCI Terraform Provider](https://docs.oracle.com/en-us/iaas/tools/terraform-provider-oci/latest/), [Bastion CLI](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/bastion/session/create-port-forwarding.html), [Cloudflare IP 목록](https://www.cloudflare.com/ips-v4/), [Origin CA](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/).
+
+
+### nginx 설정 단일화 (2026-10-29) — 기존 노드 1회 수동 반영
+nginx 설정은 레포 `deploy/nginx.conf` 한 파일이고 운영 차이는 `templates/realip.conf` 조각뿐이다. 새 노드는 cloud-init이
+`/opt/photoguard/nginx/{nginx.conf,realip.conf}`로 받고, 이후 변경은 `deploy.sh`가 `push-nginx.sh`(nginx -t 통과 시 교체·reload)로 반영한다.
+cloud-init 메타데이터는 `ignore_changes`라 **이미 떠 있는 api 노드(backend1·backend2)는 Bastion으로 한 번 손으로 맞춘다**:
+`templates/api.compose.yaml`을 `/opt/photoguard/compose.yaml`(0600)에, `templates/push-nginx.sh`를 `/opt/photoguard/bin/`(0755)에,
+`templates/sudoers-deploy`를 `/etc/sudoers.d/deploy`(0440, `visudo -c`)에 복사하고 `mkdir /opt/photoguard/nginx` 뒤
+`deploy/nginx.conf`·`templates/realip.conf`를 넣은 다음 `docker compose --env-file .env --env-file release.env up -d`
+(nginx 컨테이너가 디렉터리 마운트·비루트로 재생성된다). 그 전까지는 `deploy.sh`의 push-nginx 단계가 sudoers에 막혀 실패한다.

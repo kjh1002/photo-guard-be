@@ -4,7 +4,6 @@ __pycache__/
 .env
 .review/
 deploy/fe-dist/
-deploy/demo-dist/
 
 # Terraform / OCI deployment credentials and local artifacts
 **/.terraform/

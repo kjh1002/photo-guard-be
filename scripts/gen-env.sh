@@ -14,6 +14,9 @@ umask 077
     echo "PARTNER_PEPPER=$(rnd)"
     echo "SESSION_PEPPER=$(rnd)"
     echo "SECRETS_KEY=$(python3 -c 'import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())')"
-    echo 'ALLOWED_ORIGINS=["http://localhost:5173","http://localhost:8080"]'
+    echo 'ALLOWED_ORIGINS=["http://localhost:8080","http://localhost:5173"]'
+    echo "COMPOSE_FILE=compose.yaml:compose.dev.yaml"
+    echo "FE_DIST=../photo-guard-fe/dist"
+    echo "PG_ALLOW_TEST_PARTNERS=1"
 } > .env || { echo ".env already exists" >&2; exit 1; }
 echo "created .env"

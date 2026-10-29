@@ -33,6 +33,22 @@ jobs:
           set -a; . ./.env; set +a
           docker compose exec -T postgres psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE DATABASE photoguard_t1"
           PG_ADMIN_URL="postgresql+psycopg://$POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:5432/photoguard_t1" .venv/bin/python -m app.cli migrate
+      - name: Config (compose base/dev 렌더링, nginx -t 로컬·운영 조각, 비루트 읽기 전용)
+        run: |
+          set -euo pipefail
+          export POSTGRES_DB=x POSTGRES_USER=x POSTGRES_PASSWORD=x SVC_API_DB_PASSWORD=x SVC_CLI_DB_PASSWORD=x REDIS_PASSWORD=x \
+                 PARTNER_PEPPER=x SESSION_PEPPER=x SECRETS_KEY=x ALLOWED_ORIGINS='[]'
+          base=$(docker compose -f compose.yaml config)
+          ! grep -q 'ports:' <<<"$base"                       # 기본 구성은 포트를 열지 않는다
+          ! grep -q 'PG_ALLOW_TEST_PARTNERS: "1"' <<<"$base"   # 시험 제휴사 허용은 .env 로만
+          docker compose -f compose.yaml -f compose.dev.yaml config -q
+          img=$(grep -o 'nginx:[^ ]*@sha256:[0-9a-f]*' compose.yaml | head -1)
+          mkdir -p /tmp/fe /tmp/prod && echo '<!doctype html>' > /tmp/fe/index.html
+          cp deploy/nginx.conf infra/oci/templates/realip.conf /tmp/prod/
+          for dir in "$PWD/deploy" /tmp/prod; do
+            docker run --rm --user 101:101 --read-only --tmpfs /tmp -v "$dir:/etc/photoguard:ro" -v /tmp/fe:/srv/fe:ro "$img" \
+              nginx -c /etc/photoguard/nginx.conf -t
+          done
       - name: Checks (pytest, bandit, semgrep, pip-audit)
         run: ./scripts/check.sh
 
