@@ -134,7 +134,7 @@ class PhotoGuard:
                      **({"Content-Type": "application/json"} if body is not None else {}), **(extra or {})},
         )
         try:
-            with _opener.open(req, timeout=TIMEOUT) as res:  # noqa: S310  # nosec B310  # 리다이렉트 비추종 opener
+            with _opener.open(req, timeout=TIMEOUT) as res:  # noqa: S310  # nosec B310
                 return json.loads(res.read())
         except urllib.error.HTTPError as exc:
             raise GatewayError(f"gateway returned {exc.code}", exc.code) from None
