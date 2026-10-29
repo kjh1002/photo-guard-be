@@ -110,7 +110,7 @@ SEC_COMPACT = '''  <div>
     </div>
   </div>
 '''
-BOTTOM_IMG = '''  <div class="arch-full"><h2>운영 구성</h2><div class="card"><img src="../구성도/시스템_아키텍처.png" alt=""></div></div>
+BOTTOM_IMG = '''  <div class="arch-full"><h2>운영 구성</h2><div class="card"><img src="../구성도/포스터_운영구성.png" alt=""></div></div>
 ''' + INFRA + STATS_ROW
 BOTTOM_TEXT = '''  <div class="bottom">
     <div><h2>운영 구성</h2><div class="card arch-card"><ul>

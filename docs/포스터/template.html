@@ -20,7 +20,7 @@ html, body { margin:0; width:2953px; height:3543px; background:#fff; font-family
 .hero .step b { display:block; font-size:42px; font-weight:700; margin-bottom:8px; }
 .hero .step span { font-size:30px; line-height:1.42; opacity:.92; }
 .body { flex:1; min-height:0; background:var(--bg); }
-.fit { padding:60px 160px 50px; display:flex; flex-direction:column; gap:44px; }
+.fit { padding:60px 160px 70px; display:flex; flex-direction:column; gap:44px; }
 h2 { font-size:60px; font-weight:800; margin:0 0 24px; display:flex; align-items:center; gap:20px; }
 h2::before { content:""; width:18px; height:64px; border-radius:4px; background:linear-gradient(var(--accent), var(--accent-2)); }
 .row { display:grid; gap:50px; }
@@ -52,10 +52,6 @@ h2::before { content:""; width:18px; height:64px; border-radius:4px; background:
 .stats div { background:#fff; border:2px solid var(--line); border-radius:12px; padding:28px 28px; }
 .stats b { display:block; font-size:58px; font-weight:800; color:var(--accent); line-height:1.05; }
 .stats span { display:block; font-size:27px; color:var(--muted); margin-top:10px; line-height:1.35; }
-.footer { background:var(--ink); color:#fff; padding:40px 150px; display:flex; justify-content:space-between; align-items:center; font-size:32px; }
-.footer b { font-size:40px; }
-.footer .stack { opacity:.8; text-align:right; line-height:1.5; }
-.footer .stack small { display:block; font-size:26px; opacity:.7; }
 @page { size: 1000mm 1200mm; margin:0; }
 @media print { html, body { zoom: 1.28; } }
 .arch-card img { display:block; max-width:100%; max-height:720px; width:auto; margin:0 auto; border:2px solid var(--line); border-radius:10px; background:#fff; }
@@ -133,5 +129,4 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
 {{SECURITY}}
 {{BOTTOM}}
 </div></div>
-<div class="footer"><div><b>퍼플팀</b> · 우리반 사진 지킴이 &nbsp;|&nbsp; 2026 소프트웨어 개발보안 경진대회 트랙 A</div><div class="stack">Python · FastAPI · PostgreSQL · Redis · React · MediaPipe · Docker · OCI · Cloudflare<small>github.com/2026-KISA-PURPLETEAM</small></div></div>
 </div></body></html>
