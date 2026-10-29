@@ -37,7 +37,7 @@ _CHILD_ENV_KEEP = frozenset({"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ"})
 
 _ctx = multiprocessing.get_context("spawn")  # 부모의 메모리·소켓·DB 연결을 물려받지 않는다
 _slots = threading.BoundedSemaphore(MAX_JOBS)
-_trace_slots = threading.BoundedSemaphore(1)
+_trace_gate = threading.BoundedSemaphore(1)  # trace는 공유 슬롯(_slots) 예산 안에서 최대 1개만 — complete 가 항상 슬롯 1개를 쓸 수 있다
 _spawn_lock = threading.Lock()
 _SECRET_ENV = ("DATABASE_URL", "REDIS_URL", "PARTNER_PEPPER", "SESSION_PEPPER", "SECRETS_KEY", "PG_ADMIN_URL", "PG_CLI_URL")
 
@@ -86,9 +86,16 @@ def _start(proc) -> None:
             os.environ.update(saved)
 
 
-def _run(fn, args: tuple, timeout: float = TIMEOUT_SECONDS, slots: threading.BoundedSemaphore = _slots) -> bytes:
-    if not slots.acquire(blocking=False):
+def _run(fn, args: tuple, timeout: float = TIMEOUT_SECONDS, gate: threading.BoundedSemaphore | None = None) -> bytes:
+    if gate is not None and not gate.acquire(blocking=False):
         raise Busy()
+    try:
+        if not _slots.acquire(blocking=False):
+            raise Busy()
+    except BaseException:
+        if gate is not None:
+            gate.release()
+        raise
     message = None
     try:
         receiver, sender = _ctx.Pipe(duplex=False)
@@ -111,7 +118,9 @@ def _run(fn, args: tuple, timeout: float = TIMEOUT_SECONDS, slots: threading.Bou
                     proc.kill()
                 proc.join()  # 자식 종료를 확인한 뒤에만 슬롯 반납
     finally:
-        slots.release()
+        _slots.release()
+        if gate is not None:
+            gate.release()
     if message is None or not message.startswith(_OK):
         raise InvalidImage()
     return message[1:]
@@ -128,7 +137,7 @@ def normalize_isolated(data: bytes, declared_mime: str, token: bytes | None = No
 
 def extract_isolated(data: bytes, declared_mime: str, sizes: list[tuple[int, int]], key: bytes) -> list[tuple[int, int, bytes, float]]:
     """격리 프로세스에서 정규화 뒤 표식 후보를 읽는다. 결과는 고정 형식 레코드만 해석한다."""
-    payload = _run(_extract_job, (data, declared_mime, sizes, key), slots=_trace_slots)
+    payload = _run(_extract_job, (data, declared_mime, sizes, key), gate=_trace_gate)
     if len(payload) < _MARK_COUNT.size:
         raise InvalidImage()
     (count,) = _MARK_COUNT.unpack_from(payload)

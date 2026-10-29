@@ -171,6 +171,7 @@ def create_session(body: SessionIn, request: Request, partner: PartnerDep):
                 "expires_at": expires_at.isoformat()}
     snapshot = {"class_name": body.class_name, "children": [c.model_dump() for c in body.children]}
     sessions.put_snapshot(session_id, snapshot, settings.session_ttl_seconds)  # 커밋 전에: 재생·열기가 스냅샷 없는 세션을 볼 수 없다
+    committed = False
     try:
         with transaction() as db:
             # 제휴사별 생성 직렬화: 같은 멱등키 동시 요청·활성 상한 경계의 동시 INSERT를 막는다 (트랜잭션 종료 시 해제).
@@ -179,7 +180,7 @@ def create_session(body: SessionIn, request: Request, partner: PartnerDep):
             if idem_key is not None:
                 replay = _idempotent_replay(db, partner.id, idem_key, request_hash)
                 if replay is not None:
-                    return replay
+                    return replay  # finally가 이 요청이 쓴 스냅샷을 지운다 (재생은 기존 세션의 것을 쓴다)
             active = db.execute(
                 select(func.count()).select_from(Session).where(
                     Session.partner_id == partner.id, Session.state.in_(("created", "opened", "processing")),
@@ -194,12 +195,12 @@ def create_session(body: SessionIn, request: Request, partner: PartnerDep):
                 idem_response_enc=seal_secret(json.dumps(response), _IDEM_AAD) if idem_key is not None else None,
                 modes=",".join(body.modes), state_param=body.state, expires_at=expires_at,
             ))
+        committed = True
     except IntegrityError:  # 잠금으로 막히지만 방어적으로: 같은 키의 행이 이미 있다
-        sessions.drop_snapshot(session_id)
         raise IdempotencyConflict() from None
-    except AppError:
-        sessions.drop_snapshot(session_id)
-        raise
+    finally:
+        if not committed:  # 재생·활성 상한·DB 오류 등 INSERT가 남지 않은 모든 경우: 스냅샷도 남기지 않는다
+            sessions.drop_snapshot(session_id)
     return response
 
 
@@ -301,8 +302,9 @@ async def complete(request: Request, s: SessionDep) -> dict:
                 mark = secrets.token_bytes(8)
                 image = await run_in_threadpool(jobs.normalize_isolated, data, mime, mark, get_settings().invisible_key())
                 del data
-                await run_in_threadpool(sessions.move, s.id, ("processing",), "processing", attempt,
-                                        mark_token=mark, image_width=image.width, image_height=image.height)
+                if not await run_in_threadpool(sessions.move, s.id, ("processing",), "processing", attempt,
+                                               mark_token=mark, image_width=image.width, image_height=image.height):
+                    raise Conflict()  # 처리 중 만료·소유권 변경: 추적 토큰을 못 남기므로 전송하지 않는다 (reopen 유지)
                 reopen = False  # 이 뒤는 전송 결과를 원장에 기록한다. 전송 전 확정 실패만 opened로 복귀한다
                 result = await run_in_threadpool(_deliver_and_record, partner, s, attempt, meta, exposed, image, mark)
     finally:
