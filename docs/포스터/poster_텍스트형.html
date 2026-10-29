@@ -216,7 +216,7 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
   </div>
 
   <div>
-    <h2>보안약점을 설계로 막았습니다</h2>
+    <h2>개발보안 설계</h2>
     <div class="sec">
       <div class="card"><h3><em>인증</em>인증 누락 방지</h3><p>모든 라우트가 제휴사 키 또는 세션 토큰 중 하나를 선언해야 기동됩니다. 기동 시 검사로 인증 없는 API가 추가되는 것을 막습니다.</p></div>
       <div class="card"><h3><em>상태</em>동시 요청의 중복 처리 방지</h3><p>세션 상태는 PostgreSQL 조건부 UPDATE로만 바뀝니다. 완료·취소·만료가 동시에 와도 한 요청만 진행됩니다.</p></div>
@@ -245,7 +245,7 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
     </div>
   </div>
   <div>
-    <h2>인프라·운영에서 막은 것</h2>
+    <h2>인프라·운영 보안</h2>
     <div class="infra">
       <div class="card"><h3>비인가 접근 차단</h3><ul>
         <li><b>노출면 최소화</b> 서버 4대 모두 private 서브넷. 진입은 로드밸런서 443뿐이며 Cloudflare 대역만 받습니다</li>
