@@ -58,25 +58,25 @@ tile(84, 820, 432, 110, C["sec"], "terraform_logo.svg", "운영자", "Bastion �
 
 # ---- 2. Cloudflare ----
 zone(640, 60, 440, 900, "#fff6ee", C["cf"], "Cloudflare", logo="cloudflare_logo.svg", lfs=26)
-for i, t in enumerate(["DNS 프록시", "TLS Full (strict)", "WAF 규칙", "레이트리밋", "Bot Fight Mode", "캐시 · 색인 금지"]):
+for i, t in enumerate(["DNS Proxy", "TLS Full (strict)", "WAF Rules", "Rate Limiting", "Bot Fight Mode", "No Cache · No Index"]):
     tile(664, 110 + i * 142, 392, 118, C["cf"], "cloudflare_logo.svg", t, fs=30)
 
 # ---- 3. OCI ----
-zone(1160, 60, 1200, 900, "#fdf6f5", C["oci"], "OCI 인프라", logo="aws_awscloud.png", lfs=26)
-zone(1184, 110, 840, 830, "#ffffff", C["net"], "VCN · 사설 서브넷 3개", logo="aws_vpc.png")
+zone(1160, 60, 1200, 900, "#fdf6f5", C["oci"], "OCI Infrastructure", logo="aws_awscloud.png", lfs=26)
+zone(1184, 110, 840, 830, "#ffffff", C["net"], "VCN · 3 Private Subnets", logo="aws_vpc.png")
 zone(1204, 160, 800, 170, "#f6f2ff", C["net"], "public", dash=True, lfs=20)
-tile(1224, 200, 376, 110, C["net"], "aws_alb.png", "로드밸런서", "Cloudflare 대역만", fs=30, sfs=20)
-tile(1616, 200, 368, 110, C["sec"], "aws_securityhub.png", "Bastion", "운영자 SSH 유일 경로", fs=30, sfs=20)
+tile(1224, 200, 376, 110, C["net"], "aws_alb.png", "Load Balancer", "Cloudflare IPs only", fs=30, sfs=20)
+tile(1616, 200, 368, 110, C["sec"], "aws_securityhub.png", "Bastion", "operator SSH only", fs=30, sfs=20)
 zone(1204, 380, 800, 220, "#fff7f0", C["comp"], "app · private", dash=True, lfs=20)
-tile(1224, 420, 376, 160, C["comp"], "nginx_logo.svg", "backend1", "nginx + API 컨테이너", "FD1", fs=30, sfs=20)
-tile(1616, 420, 368, 160, C["comp"], "nginx_logo.svg", "backend2", "nginx + API 컨테이너", "FD2", fs=30, sfs=20)
+tile(1224, 420, 376, 160, C["comp"], "nginx_logo.svg", "backend1", "nginx + API container", "FD1", fs=30, sfs=20)
+tile(1616, 420, 368, 160, C["comp"], "nginx_logo.svg", "backend2", "nginx + API container", "FD2", fs=30, sfs=20)
 zone(1204, 650, 800, 272, "#fdf2fb", C["db"], "data · private", dash=True, lfs=20)
 tile(1224, 690, 376, 100, C["db"], "postgresql_logo.svg", "db1 · PostgreSQL", "primary", fs=28, sfs=20)
-tile(1616, 690, 368, 100, C["db"], "postgresql_logo.svg", "db2 · PostgreSQL", "standby (복제)", fs=28, sfs=20)
-tile(1224, 806, 376, 100, C["db"], "redis_logo.svg", "db1 · Redis", "TTL 스냅샷 · 디스크 없음", fs=28, sfs=20)
-tile(1616, 806, 368, 100, C["ci"], "githubactions_logo.svg", "db2 · 배포 러너", "self-hosted", fs=28, sfs=20)
-zone(2044, 110, 296, 830, "#fff5f6", C["sec"], "보안 · 관리", lfs=22)
-svc = [("aws_kms.png", "KMS 키"), ("aws_secrets.png", "Vault Secret"), ("aws_users.png", "IAM"), ("aws_nat.png", "NAT GW"),
+tile(1616, 690, 368, 100, C["db"], "postgresql_logo.svg", "db2 · PostgreSQL", "standby (replica)", fs=28, sfs=20)
+tile(1224, 806, 376, 100, C["db"], "redis_logo.svg", "db1 · Redis", "TTL snapshot · no disk", fs=28, sfs=20)
+tile(1616, 806, 368, 100, C["ci"], "githubactions_logo.svg", "db2 · Deploy Runner", "self-hosted", fs=28, sfs=20)
+zone(2044, 110, 296, 830, "#fff5f6", C["sec"], "Security · Mgmt", lfs=22)
+svc = [("aws_kms.png", "KMS Key"), ("aws_secrets.png", "Vault Secret"), ("aws_users.png", "IAM"), ("aws_nat.png", "NAT GW"),
        ("aws_cloudwatch.png", "Logging"), ("aws_cloudtrail.png", "Audit · IaC")]
 for i, (lg, t) in enumerate(svc):
     tile(2060, 150 + i * 130, 264, 110, C["sec"] if i < 4 else C["mgmt"], lg, t, fs=26)

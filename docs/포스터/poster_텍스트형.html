@@ -100,8 +100,18 @@ h2::before { content:""; width:18px; height:64px; border-radius:4px; background:
 .variant-이미지형 .infra .card { padding:28px 32px; }
 .variant-이미지형 .infra .card h3 { font-size:38px; }
 .variant-이미지형 .infra .card li { font-size:27px; line-height:1.38; }
-.variant-이미지형 .arch-full img { width:2593px; max-width:none; } /* 고정 px: zoom 과 함께 줄어 본문과 같은 비율로 맞춰진다 (100% 면 zoom 을 줄여도 표시 크기가 그대로라 글씨만 작아짐) */
-.variant-이미지형 .arch-full .card { padding:16px; width:fit-content; margin:0 auto; }
+/* 이미지형: 이미지는 폭 100% (zoom 을 줄여도 표시 크기가 그대로 — 글만 줄어 맞춰진다. 반복 맞춤이 이를 전제로 수렴) */
+.variant-이미지형 .arch-row { grid-template-columns: 1.5fr 1fr; gap:28px; }
+.variant-이미지형 .arch-img { padding:14px; }
+.variant-이미지형 .arch-img img { display:block; width:100%; border:2px solid var(--line); border-radius:10px; background:#fff; }
+.variant-이미지형 .arch-card li { font-size:30px; }
+.variant-이미지형 h2.mt { margin-top:26px; }
+.variant-이미지형 .problem-wide { display:grid; grid-template-columns: 1fr 1.15fr; gap:40px; align-items:center; }
+.variant-이미지형 .problem-wide .big { margin-top:0; }
+.variant-이미지형 .shot img { aspect-ratio:auto; }
+.variant-이미지형 .shot figcaption { font-size:31px; }
+.variant-이미지형 .shot figcaption b { font-size:38px; }
+.variant-이미지형 .diff li { font-size:31px; }
 .sec-compact { display:grid; grid-template-columns: repeat(2, 1fr); gap:14px 28px; background:#fff; border:2px solid var(--line); border-radius:14px; padding:26px 36px; }
 .sec-compact div { display:flex; gap:16px; align-items:baseline; font-size:28px; line-height:1.4; color:#2f3150; }
 .sec-compact div em { font-style:normal; font-size:22px; font-weight:700; color:#fff; background:var(--accent); border-radius:6px; padding:3px 10px; white-space:nowrap; }

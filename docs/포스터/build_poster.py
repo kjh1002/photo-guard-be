@@ -26,6 +26,16 @@ PROBLEM_FULL = '''  <div class="row cols-2">
     </div>
   </div>
 '''
+PROBLEM_IMG = '''  <div class="card problem problem-wide">
+    <div><h3>왜 필요한가</h3>
+      <p>학급 단체 사진 한 장에는 여러 아이의 얼굴, 명찰, 반 이름, 현수막이 함께 담깁니다. 동의하지 않은 아이를 가리고 배경까지 검수하는 일이 교사의 수작업으로 남아 있고, 한 번 공개된 사진은 회수할 수 없습니다.</p></div>
+    <div class="big">
+      <div><b>86.1%</b><span>자녀 사진을 SNS에 올린 경험이 있는 부모 (세이브더칠드런, 2021)</span></div>
+      <div><b>196건</b><span>학교 딥페이크 피해 신고, 2024년 1~8월 (교육부)</span></div>
+      <div><b>0장</b><span>우리 서버에 저장되는 사진 — 원본도, 결과물도 남기지 않는 설계</span></div>
+    </div>
+  </div>
+'''
 PROBLEM_STRIP = '''  <div class="problem-strip">
     <div><b>86.1%</b><span>자녀 사진을 SNS에 올린 경험이 있는 부모 (세이브더칠드런, 2021) — 공유는 일상, 검수는 수작업</span></div>
     <div><b>196건</b><span>학교 딥페이크 피해 신고, 2024년 1~8월 (교육부) — 공개된 사진은 회수할 수 없음</span></div>
@@ -110,8 +120,29 @@ SEC_COMPACT = '''  <div>
     </div>
   </div>
 '''
-BOTTOM_IMG = '''  <div class="arch-full"><h2>운영 구성</h2><div class="card"><img src="../구성도/포스터_운영구성.png" alt=""></div></div>
-''' + INFRA + STATS_ROW
+BOTTOM_IMG = '''  <div class="bottom arch-row">
+    <div><h2>운영 구성</h2><div class="card arch-img"><img src="../구성도/포스터_운영구성.png" alt=""></div></div>
+    <div>
+      <h2>무엇이 다른가</h2>      <div class="card diff">
+        <ul>
+          <li><b>연결형</b> — 자체 회원·앨범을 만들지 않고 제휴사의 계정·학급·동의 정보를 그대로 씁니다. API 키·웹훅 비밀·IP 등록만으로 도입합니다.</li>
+          <li><b>기본 가림</b> — 탐지된 얼굴은 모두 가린 상태에서 시작하고, 단체 사진은 동의한 아이만 서버가 노출을 허용합니다.</li>
+          <li><b>전달 확정</b> — 서명·해시·멱등 ID·저장 ACK까지 확인해야 완료로 기록합니다. 불확실하면 별도 상태로 남깁니다.</li>
+          <li><b>출처 조회</b> — 결과 사진마다 세션별 비가시 표식을 넣어, 유출 사진이 어느 처리 세션에서 나왔는지 제휴사가 조회할 수 있습니다.</li>
+        </ul>
+      </div>
+      <h2 class="mt">검증</h2>
+      <div class="stats">
+        <div><b>126</b><span>통합 시험 전부 통과 (DB·Redis·콜백)</span></div>
+        <div><b>6종</b><span>푸시마다 정적 분석·취약점·비밀·SBOM 검사</span></div>
+        <div><b>100/100</b><span>비가시 표식 식별, 7가지 변형 (오탐 0)</span></div>
+        <div><b>41.8 dB</b><span>표식 삽입 후 PSNR — 화질 변화 없음</span></div>
+        <div><b>2건 조치</b><span>외부 보안점검 확정 항목 전부 반영</span></div>
+        <div><b>0 저장</b><span>사진·아동 이름은 서버에 남기지 않음</span></div>
+      </div>
+    </div>
+  </div>
+''' + INFRA
 BOTTOM_TEXT = '''  <div class="bottom">
     <div><h2>운영 구성</h2><div class="card arch-card"><ul>
       <li><b>경계</b> Cloudflare — TLS Full(strict)·WAF 제휴사 IP 허용목록·레이트리밋·봇 차단, 오리진 숨김</li>
@@ -130,7 +161,7 @@ BOTTOM_TEXT = '''  <div class="bottom">
     </div>
   </div>
 ''' + INFRA
-VARIANTS = {"이미지형": (PROBLEM_FULL, SCREENS_IMG, SEC_FULL, BOTTOM_IMG), "텍스트형": (PROBLEM_FULL, SCREENS_TEXT, SEC_FULL, BOTTOM_TEXT)}
+VARIANTS = {"이미지형": (PROBLEM_IMG, SCREENS_IMG, SEC_FULL, BOTTOM_IMG), "텍스트형": (PROBLEM_FULL, SCREENS_TEXT, SEC_FULL, BOTTOM_TEXT)}
 OUT.mkdir(parents=True, exist_ok=True)
 for name, (problem, screens, security, bottom) in VARIANTS.items():
     html = HERE / f"poster_{name}.html"
