@@ -108,8 +108,8 @@ def test_idempotent_replay_stops_at_expiry(partner):
 
 
 def test_redis_outage_during_creation_is_503_and_leaves_no_usable_session(partner, monkeypatch):
-    """R8 F5: 스냅샷은 advisory lock 밖에서 쓴다. Redis 장애면 503이고 행은 failed(SNAPSHOT_UNAVAILABLE)로 종결 —
-    브라우저는 열 수 없고 같은 멱등키 재요청도 201이 아니라 409."""
+    """스냅샷은 DB 커밋보다 먼저, advisory lock 밖에서 쓴다. Redis 장애면 503이고 행이 남지 않는다 —
+    브라우저는 열 수 없고, Redis 복구 뒤 같은 멱등키 재요청은 새 세션으로 201."""
     from app.core.errors import Busy
 
     def redis_down(*args, **kwargs):
@@ -118,13 +118,13 @@ def test_redis_outage_during_creation_is_503_and_leaves_no_usable_session(partne
     monkeypatch.setattr(api.sessions, "put_snapshot", redis_down)
     r = create_session(partner["key"], **{"Idempotency-Key": "order-3"})
     assert r.status_code == 503 and r.json()["code"] == "BUSY" and "session_token" not in r.text
-    row = session_row(_only_session_id())
-    assert (row["state"], row["error_code"]) == ("failed", "SNAPSHOT_UNAVAILABLE") and row["completed_at"] is not None
+    with admin_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM sessions")).scalar_one() == 0
     assert not redis_client().keys("sess:*")
     monkeypatch.undo()
     r = create_session(partner["key"], **{"Idempotency-Key": "order-3"})
-    assert r.status_code == 409 and r.json()["code"] == "IDEMPOTENCY_CONFLICT"
-    assert create_session(partner["key"]).status_code == 201  # Redis 복구 뒤 새 세션은 정상
+    assert r.status_code == 201  # Redis 복구 뒤 같은 멱등키는 새 세션
+    assert create_session(partner["key"]).status_code == 201
 
 
 def _only_session_id() -> str:

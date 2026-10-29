@@ -169,6 +169,8 @@ def create_session(body: SessionIn, request: Request, partner: PartnerDep):
     expires_at = datetime.now(UTC) + timedelta(seconds=settings.session_ttl_seconds)
     response = {"session_id": session_id, "session_token": token, "url": f"{settings.allowed_origins[0]}/#/s/{token}",
                 "expires_at": expires_at.isoformat()}
+    snapshot = {"class_name": body.class_name, "children": [c.model_dump() for c in body.children]}
+    sessions.put_snapshot(session_id, snapshot, settings.session_ttl_seconds)  # 커밋 전에: 재생·열기가 스냅샷 없는 세션을 볼 수 없다
     try:
         with transaction() as db:
             # 제휴사별 생성 직렬화: 같은 멱등키 동시 요청·활성 상한 경계의 동시 INSERT를 막는다 (트랜잭션 종료 시 해제).
@@ -193,13 +195,10 @@ def create_session(body: SessionIn, request: Request, partner: PartnerDep):
                 modes=",".join(body.modes), state_param=body.state, expires_at=expires_at,
             ))
     except IntegrityError:  # 잠금으로 막히지만 방어적으로: 같은 키의 행이 이미 있다
+        sessions.drop_snapshot(session_id)
         raise IdempotencyConflict() from None
-    snapshot = {"class_name": body.class_name, "children": [c.model_dump() for c in body.children]}
-    try:
-        sessions.put_snapshot(session_id, snapshot, settings.session_ttl_seconds)
-    except Busy:  # 스냅샷 없는 세션은 쓸 수 없다 → 종결. 토큰은 응답하지 않으므로 반쯤 쓸 수 있는 세션이 남지 않는다
-        log.error("snapshot write failed session=%s", session_id)
-        sessions.move(session_id, ("created",), "failed", error_code="SNAPSHOT_UNAVAILABLE", completed_at=func.now())
+    except AppError:
+        sessions.drop_snapshot(session_id)
         raise
     return response
 
@@ -302,6 +301,8 @@ async def complete(request: Request, s: SessionDep) -> dict:
                 mark = secrets.token_bytes(8)
                 image = await run_in_threadpool(jobs.normalize_isolated, data, mime, mark, get_settings().invisible_key())
                 del data
+                await run_in_threadpool(sessions.move, s.id, ("processing",), "processing", attempt,
+                                        mark_token=mark, image_width=image.width, image_height=image.height)
                 reopen = False  # 이 뒤는 전송 결과를 원장에 기록한다. 전송 전 확정 실패만 opened로 복귀한다
                 result = await run_in_threadpool(_deliver_and_record, partner, s, attempt, meta, exposed, image, mark)
     finally:

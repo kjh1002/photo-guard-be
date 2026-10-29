@@ -63,6 +63,9 @@ async def _receive_form(request: Request) -> tuple[bytes, str, dict[str, str]]:
         return data, upload.content_type or "", fields
 
 
+_RELEASE_LUA = "local v = redis.call('DECR', KEYS[1]) if v <= 0 then redis.call('DEL', KEYS[1]) end return v"
+
+
 class PartnerUploadSlot:
     """제휴사별 동시 업로드 상한 (모든 프로세스 공통, Redis INCR + TTL). 초과·Redis 장애는 503 (fail-closed)."""
 
@@ -83,8 +86,7 @@ class PartnerUploadSlot:
 
     def _release(self) -> None:
         try:
-            if int(redis_client().decr(self._key)) <= 0:  # 마지막 해제(또는 TTL로 먼저 사라진 뒤)면 키 자체를 지운다
-                redis_client().delete(self._key)
+            redis_client().eval(_RELEASE_LUA, 1, self._key)  # DECR 과 0일 때 DEL 을 원자적으로 (끼어든 INCR 를 지우지 않는다)
         except RedisError:
             log.warning("partner upload counter release failed")  # TTL로 해제
 

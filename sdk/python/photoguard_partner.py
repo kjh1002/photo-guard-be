@@ -135,11 +135,14 @@ class PhotoGuard:
         )
         try:
             with _opener.open(req, timeout=TIMEOUT) as res:  # noqa: S310  # nosec B310
-                return json.loads(res.read())
+                data = json.loads(res.read())
         except urllib.error.HTTPError as exc:
             raise GatewayError(f"gateway returned {exc.code}", exc.code) from None
         except (OSError, http.client.HTTPException, ValueError) as exc:  # URLError·소켓·불완전 응답 모두 GatewayError 로
             raise GatewayError(f"gateway unreachable: {type(exc).__name__}") from None
+        if not isinstance(data, dict):
+            raise GatewayError("unexpected response")
+        return data
 
     # ---------------------------------------------------------------- 게이트웨이 → 제휴사 (콜백)
     def verify_callback(self, headers: Mapping[str, str], payload: bytes, photo: bytes, now: float | None = None) -> dict:
@@ -159,7 +162,7 @@ class PhotoGuard:
             ok = (data["partner_id"] == self.partner_id
                   and h.get("photoguard-delivery-id") == data["delivery_id"] == data["session_id"]
                   and hashlib.sha256(photo).hexdigest() == data["image"]["sha256"] and len(photo) == data["image"]["bytes"]
-                  and isinstance(data["state"], str) and isinstance(data["exposed_child_ids"], list)
+                  and isinstance(data["state"], (str, type(None))) and isinstance(data["exposed_child_ids"], list)
                   and isinstance(data["mode"], str))
         except (ValueError, KeyError, TypeError):
             raise CallbackRejected("payload") from None

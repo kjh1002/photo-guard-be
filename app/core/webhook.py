@@ -73,15 +73,19 @@ def parse_url(url: str, env: str) -> tuple[str, str, int, str]:
     """(scheme, host, port, 경로+쿼리). userinfo·fragment·제어문자 거절. live는 https·443만, test는 http·임의 포트 허용."""
     if len(url) > 512 or not url.isprintable():
         raise CallbackUrlError("url")
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise CallbackUrlError("url") from None
     if parts.scheme not in _PORTS or parts.username is not None or parts.fragment:
         raise CallbackUrlError("url")
     if not parts.hostname or _HOST.fullmatch(parts.hostname) is None:
         raise CallbackUrlError("host")
-    if env == "live" and (parts.scheme != "https" or parts.port not in (None, 443)):
+    if env == "live" and (parts.scheme != "https" or port not in (None, 443)):
         raise CallbackUrlError("live requires https on port 443")
     target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-    return parts.scheme, parts.hostname, parts.port or _PORTS[parts.scheme], target
+    return parts.scheme, parts.hostname, port or _PORTS[parts.scheme], target
 
 
 def _is_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
