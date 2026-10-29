@@ -20,6 +20,9 @@ body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>OWASP 항목</th>)', r'<table cl
 # 사용자 흐름 표의 단계 이름이 한 줄에 들어가도록 첫 열을 확보한다.
 body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>단계</th>\s*<th>현재 구현</th>)', r'<table class="flow"><colgroup><col style="width:15%"><col style="width:42.5%"><col style="width:42.5%"></colgroup>\1', body)
 
+# 제휴 후보 표는 등급·서비스 이름이 한 줄에 보이도록 열 너비를 배분한다.
+body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>등급</th>)', r'<table class="partners"><colgroup><col style="width:8%"><col style="width:16%"><col style="width:59%"><col style="width:17%"></colgroup>\1', body)
+
 # 향후 확장 계획의 우선순위가 한 줄에 보이도록 열 너비를 배분한다.
 body = re.sub(r'<table>(\s*<thead>\s*<tr>\s*<th>우선순위</th>)', r'<table class="roadmap"><colgroup><col style="width:13%"><col style="width:44%"><col style="width:43%"></colgroup>\1', body)
 
@@ -156,7 +159,7 @@ p { margin:5pt 0 9pt; text-align:left; }
 table:not(.cover-table) { border-collapse:collapse; width:100%; font-family:"Nanum Gothic", "Apple SD Gothic Neo", sans-serif; font-size:9.5pt; line-height:1.45; margin:7pt 0 10pt; }
 table:not(.cover-table) th, table:not(.cover-table) td { border:0.6pt solid #777; padding:4pt; vertical-align:top; overflow-wrap:anywhere; }
 table:not(.cover-table) th { background:#e9e9e9; text-align:left; }
-table.owasp, table.flow, table.scenarios, table.roadmap, table.benefits, table.threat-model, table.security-method, table.security-results { table-layout:fixed; }
+table.partners, table.owasp, table.flow, table.scenarios, table.roadmap, table.benefits, table.threat-model, table.security-method, table.security-results { table-layout:fixed; }
 thead { display:table-header-group; } tr { break-inside:avoid; }
 img { max-width:100%; max-height:185mm; display:block; margin:8pt auto; break-inside:avoid; } img.shot { max-height:95mm; } .pair { display:flex; gap:6pt; break-inside:avoid; margin:8pt 0; } .pair img.shot { width:49%; height:auto; max-height:none; margin:0; } .svgfig { break-inside:avoid; margin:8pt auto; } .svgfig svg { width:100%; height:auto; display:block; }
 pre { font-family:Menlo,monospace; font-size:8.5pt; background:#f6f6f6; padding:6pt; white-space:pre-wrap; overflow-wrap:anywhere; break-inside:avoid; }
