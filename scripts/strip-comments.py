@@ -1,12 +1,9 @@
 """제출용 브랜치에서 주석·독스트링을 지운다 (코드 동작 불변). 사용: python3 scripts/strip-comments.py <루트>
-- .py: 독스트링(ast) + # 주석(tokenize). 린터 지시문(noqa·nosec·type:·pragma)은 남긴다 — 지우면 심사 도구가 경고를 낸다
+- .py: 독스트링(ast) + # 주석(tokenize), 린터 지시문 포함
 - .ts/.tsx: node + typescript 프린터(removeComments) — 호출 측 node 스크립트
 - .css/.html: 블록 주석 / .conf .sh .sql .yaml .toml Dockerfile: 줄 전체 주석(+따옴표 없는 줄의 꼬리 주석), shebang 유지
 """
 import ast, io, pathlib, re, sys, tokenize
-
-KEEP = re.compile(r"#\s*(noqa|nosec|type:|pragma|ruff:|pyright:)", re.I)
-
 
 def strip_py(src: str) -> str:
     tree = ast.parse(src)
@@ -27,7 +24,7 @@ def strip_py(src: str) -> str:
     toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
     res = []
     for t in toks:
-        if t.type == tokenize.COMMENT and not KEEP.search(t.string):
+        if t.type == tokenize.COMMENT:
             continue
         res.append(t)
     src = tokenize.untokenize(res)
