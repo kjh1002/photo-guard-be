@@ -421,3 +421,64 @@ def test_partner_upload_cap_is_per_tenant(partner):
             slot._release()
     assert complete(mine["session_token"], ["k-1"]).status_code == 200  # 해제 뒤 A도 정상
     assert not redis_client().keys("upload-partner:*")  # 마지막 해제 뒤 카운터 키가 남지 않는다
+
+
+def test_finished_session_tokens_do_not_consume_partner_complete_budget(partner, callback_server, monkeypatch):
+    done = open_session(partner["key"])
+    assert complete(done["session_token"], ["k-1"]).json()["result"] == "delivered"
+    monkeypatch.setattr(api, "COMPLETE_PER_PARTNER", 3)
+    for _ in range(5):
+        assert complete(done["session_token"], ["k-1"]).status_code == 410
+    victim = open_session(partner["key"])
+    assert complete(victim["session_token"], ["k-1"]).status_code == 200
+
+
+def test_busy_rejection_refunds_session_complete_budget(partner, callback_server, monkeypatch):
+    from app.core import jobs
+    from app.core.errors import Busy
+
+    monkeypatch.setattr(api, "COMPLETE_PER_SESSION", 2)
+    real = jobs.normalize_isolated
+
+    def busy(*args, **kwargs):
+        raise Busy()
+
+    monkeypatch.setattr(jobs, "normalize_isolated", busy)
+    created = open_session(partner["key"])
+    for _ in range(3):
+        assert complete(created["session_token"], ["k-1"]).status_code == 503
+    monkeypatch.setattr(jobs, "normalize_isolated", real)
+    r = complete(created["session_token"], ["k-1"])
+    assert r.status_code == 200 and r.json()["result"] == "delivered", r.text
+
+
+def test_losing_the_open_to_processing_race_is_not_charged(partner, callback_server, monkeypatch):
+    monkeypatch.setattr(api, "COMPLETE_PER_PARTNER", 1)
+    real_move = sessions.move
+    lost = {"once": True}
+
+    def move(session_id, expected, new, *args, **kwargs):
+        if lost["once"] and expected == ("opened",) and new == "processing":
+            lost["once"] = False
+            return False
+        return real_move(session_id, expected, new, *args, **kwargs)
+
+    monkeypatch.setattr(sessions, "move", move)
+    created = open_session(partner["key"])
+    assert complete(created["session_token"], ["k-1"]).status_code == 409
+    r = complete(created["session_token"], ["k-1"])
+    assert r.status_code == 200 and r.json()["result"] == "delivered", r.text
+
+
+def test_partner_limit_rejection_refunds_session_budget(partner, callback_server, monkeypatch):
+    monkeypatch.setattr(api, "COMPLETE_PER_SESSION", 2)
+    monkeypatch.setattr(api, "COMPLETE_PER_PARTNER", 0)
+    created = open_session(partner["key"])
+    for _ in range(3):
+        r = complete(created["session_token"], ["k-1"])
+        assert r.status_code == 429 and r.json()["code"] == "RATE_LIMITED"
+    assert session_row(created["session_id"])["state"] == "opened"
+    monkeypatch.setattr(api, "COMPLETE_PER_PARTNER", 300)
+    r = complete(created["session_token"], ["k-1"])
+    assert r.status_code == 200 and r.json()["result"] == "delivered", r.text
+

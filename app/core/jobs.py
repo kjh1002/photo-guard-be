@@ -27,9 +27,9 @@ MEMORY_LIMIT = 1 << 30
 MAX_JOBS = 2
 TRACE_MIN_AGREEMENT = 0.75  # 64비트 토큰 비트 일치도 하한. 무작위 사진은 ~0.5, 정상 추출은 0.9 이상 (API·CLI 공용)
 _RESULT_MAX = 16 * 1024 * 1024
-_HEADER = struct.Struct(">IIB")  # width, height, input_metadata_found
+_HEADER = struct.Struct(">IIB32s")  # width, height, input_metadata_found, fingerprint
 _MARK = struct.Struct(">II8sf")  # width, height, token, agreement
-_MARK_COUNT = struct.Struct(">I")
+_MARK_COUNT = struct.Struct(">32sI")
 _MARK_MAX = 17 * 65  # 크기 후보(≤17) × (원 격자 1 + 위상 64)
 _OK, _REJECTED = b"\x01", b"\x00"
 # 자식에 남길 환경변수 (비밀 없음). 그 밖은 SECRETS_KEY·*_PEPPER·DATABASE_URL·REDIS_URL·PG_* 등 모두 삭제
@@ -69,12 +69,13 @@ def _child_main(conn, fn, args) -> None:
 
 def _normalize_job(data: bytes, declared_mime: str, token: bytes | None, key: bytes) -> bytes:
     result = normalize(data, declared_mime, token, key)
-    return _HEADER.pack(result.width, result.height, result.input_metadata_found) + result.jpeg
+    return _HEADER.pack(result.width, result.height, result.input_metadata_found, result.fingerprint) + result.jpeg
 
 
 def _extract_job(data: bytes, declared_mime: str, sizes: list[tuple[int, int]], key: bytes) -> bytes:
-    marks = read_marks(normalize(data, declared_mime).jpeg, sizes, key)
-    return _MARK_COUNT.pack(len(marks)) + b"".join(_MARK.pack(w, h, token, agreement) for w, h, token, agreement in marks)
+    image = normalize(data, declared_mime)
+    marks = read_marks(image.jpeg, sizes, key)
+    return _MARK_COUNT.pack(image.fingerprint, len(marks)) + b"".join(_MARK.pack(w, h, token, agreement) for w, h, token, agreement in marks)
 
 
 def _start(proc) -> None:
@@ -131,16 +132,16 @@ def normalize_isolated(data: bytes, declared_mime: str, token: bytes | None = No
     payload = _run(_normalize_job, (data, declared_mime, token, key))
     if len(payload) <= _HEADER.size:
         raise InvalidImage()
-    width, height, found = _HEADER.unpack_from(payload)
-    return NormalizedImage(payload[_HEADER.size :], width, height, bool(found))
+    width, height, found, fp = _HEADER.unpack_from(payload)
+    return NormalizedImage(payload[_HEADER.size :], width, height, bool(found), fp)
 
 
-def extract_isolated(data: bytes, declared_mime: str, sizes: list[tuple[int, int]], key: bytes) -> list[tuple[int, int, bytes, float]]:
+def extract_isolated(data: bytes, declared_mime: str, sizes: list[tuple[int, int]], key: bytes) -> tuple[list[tuple[int, int, bytes, float]], bytes]:
     """격리 프로세스에서 정규화 뒤 표식 후보를 읽는다. 결과는 고정 형식 레코드만 해석한다."""
     payload = _run(_extract_job, (data, declared_mime, sizes, key), gate=_trace_gate)
     if len(payload) < _MARK_COUNT.size:
         raise InvalidImage()
-    (count,) = _MARK_COUNT.unpack_from(payload)
+    fp, count = _MARK_COUNT.unpack_from(payload)
     if count > _MARK_MAX or len(payload) != _MARK_COUNT.size + count * _MARK.size:
         raise InvalidImage()
-    return [tuple(_MARK.unpack_from(payload, _MARK_COUNT.size + i * _MARK.size)) for i in range(count)]
+    return [tuple(_MARK.unpack_from(payload, _MARK_COUNT.size + i * _MARK.size)) for i in range(count)], fp

@@ -48,6 +48,7 @@ class NormalizedImage:
     width: int
     height: int
     input_metadata_found: bool
+    fingerprint: bytes
 
 
 def normalize(data: bytes, declared_mime: str, token: bytes | None = None, key: bytes = b"") -> NormalizedImage:
@@ -80,7 +81,7 @@ def normalize(data: bytes, declared_mime: str, token: bytes | None = None, key: 
     pixels.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True)  # exif·icc_profile 미지정
     jpeg = out.getvalue()
     assert_no_metadata(jpeg)
-    return NormalizedImage(jpeg, pixels.width, pixels.height, found)
+    return NormalizedImage(jpeg, pixels.width, pixels.height, found, fingerprint(pixels))
 
 
 def _luma(rgb: Image.Image) -> np.ndarray:
@@ -215,3 +216,18 @@ def _png_chunks(data: bytes) -> list[tuple[bytes, int]]:
             break
         i += 12 + length
     return chunks
+
+
+FINGERPRINT_SIDE = 16
+FINGERPRINT_MAX_DISTANCE = 40
+
+
+def fingerprint(rgb: Image.Image) -> bytes:
+    g = np.asarray(rgb.convert("L").resize((FINGERPRINT_SIDE + 1, FINGERPRINT_SIDE), Image.Resampling.BOX), dtype=np.int16)
+    return np.packbits((g[:, 1:] > g[:, :-1]).ravel()).tobytes()
+
+
+def fingerprint_matches(stored: bytes | None, observed: bytes) -> bool:
+    if stored is None or len(stored) != len(observed):
+        return False
+    return (int.from_bytes(stored, "big") ^ int.from_bytes(observed, "big")).bit_count() <= FINGERPRINT_MAX_DISTANCE

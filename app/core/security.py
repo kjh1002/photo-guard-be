@@ -109,10 +109,21 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+_REFUND_LUA = "local v = tonumber(redis.call('GET', KEYS[1]) or '0') if v > 0 then return redis.call('DECR', KEYS[1]) end return 0"
+
+
+def _rate_key(bucket: str, subject: str) -> str:
+    digest = keyed_hash("ratelimit", subject, get_settings().session_pepper.get_secret_value()).hex()[:32]
+    return f"rl:{bucket}:{digest}"
+
+
+def rate_refund(bucket: str, subject: str) -> None:
+    redis_call(redis_client().eval, _REFUND_LUA, 1, _rate_key(bucket, subject))
+
+
 def rate_limit(bucket: str, subject: str, limit: int, window_seconds: int) -> None:
     """고정 창 카운터. subject는 키 있는 해시로 키에 넣는다 (접속 IP 등이 Redis 키에 평문으로 남지 않게)."""
-    digest = keyed_hash("ratelimit", subject, get_settings().session_pepper.get_secret_value()).hex()[:32]
-    key = f"rl:{bucket}:{digest}"
+    key = _rate_key(bucket, subject)
     client = redis_client()
 
     def _incr() -> int:

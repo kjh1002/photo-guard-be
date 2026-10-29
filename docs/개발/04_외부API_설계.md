@@ -75,7 +75,7 @@ API 키 형식 `pk_<env>_<partner_id>_<32바이트 urlsafe>` → 조회는 partn
 
 **`GET /api/v1/sessions/{session_id}`** → `{session_id, state, mode, exposed_count, delivery_attempts, error_code, created_at, completed_at}`. 인증된 partner의 세션만, 아니면 404. 종료 후 보존기간 동안 조회 가능(Redis 무관).
 
-**`POST /api/v1/trace`** (multipart `file` ≤ 11MiB, 다른 필드 없음) → `{found: true, session_id, state, mode, exposed_count, completed_at, confidence}` 또는 `{found: false}`. §12 참조. 레이트리밋 제휴사당 10/분, 슬롯 `trace-<partner>`.
+**`POST /api/v1/trace`** (multipart `file` ≤ 11MiB, 다른 필드 없음) → `{found: true, verified, session_id, state, mode, exposed_count, completed_at, confidence}` 또는 `{found: false}`. `verified`는 전달 사진 지각 지문 일치(true/false, 지문 없는 과거 세션은 null). §12 참조. 레이트리밋 제휴사당 10/분, 슬롯 `trace-<partner>`.
 
 ## 5. API — 브라우저 (헤더 `X-Session-Token`, 쿠키 없음, Origin 검사 적용)
 

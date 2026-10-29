@@ -168,7 +168,7 @@ def set_partner_ips(args) -> None:
 def trace(args) -> None:
     """유출 의심 사진 파일에서 비가시 토큰을 읽어 세션을 찾는다 (운영자용, 전 제휴사 범위 또는 --partner)."""
     from app.core import jobs
-    from photoguard.image import MAX_BYTES
+    from photoguard.image import MAX_BYTES, fingerprint_matches
 
     path = Path(args.file)
     if not path.is_file() or path.stat().st_size > MAX_BYTES:
@@ -182,7 +182,7 @@ def trace(args) -> None:
         q = q.group_by(Session.image_width, Session.image_height).order_by(func.max(Session.completed_at).desc()).limit(16)
         sizes = [(int(w), int(h)) for w, h in db.execute(q).all()]
     try:
-        marks = jobs.extract_isolated(data, mime, sizes, get_settings().invisible_key())
+        marks, fingerprint = jobs.extract_isolated(data, mime, sizes, get_settings().invisible_key())
     except InvalidImage:
         sys.exit("not a readable JPEG/PNG")
     marks = [m for m in marks if m[3] >= jobs.TRACE_MIN_AGREEMENT]  # API /trace 와 같은 일치도 하한
@@ -194,7 +194,8 @@ def trace(args) -> None:
         if found is not None:
             width, height, _token, agreement = next(m for m in marks if m[2] == found.mark_token)
             sys.stdout.write(f"session={found.id} partner={found.partner_id} state={found.state} mode={found.mode} "
-                  f"completed_at={found.completed_at} read_at={width}x{height} confidence={agreement:.3f}\n")
+                  f"completed_at={found.completed_at} read_at={width}x{height} confidence={agreement:.3f} "
+                  f"verified={None if found.image_fingerprint is None else fingerprint_matches(found.image_fingerprint, fingerprint)}\n")
             return
     sys.exit("no matching session")
 

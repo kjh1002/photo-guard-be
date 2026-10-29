@@ -61,7 +61,9 @@ def test_delivered_photo_is_traced_even_after_resave_and_downscale(partner, call
         body = r.json()
         assert body["found"] is True and body["session_id"] == session_id and body["state"] == "delivered"
         assert body["mode"] == "group" and body["exposed_count"] == 1 and 0.5 < body["confidence"] <= 1.0
-        assert set(body) == {"found", "session_id", "state", "mode", "exposed_count", "confidence", "completed_at"}
+        assert body["verified"] is True
+        assert set(body) == {"found", "verified", "session_id", "state", "mode", "exposed_count", "confidence",
+                             "completed_at"}
 
 
 def test_other_partner_cannot_trace_my_photo(partner, callback_server):
@@ -111,7 +113,37 @@ def test_low_agreement_candidates_are_ignored(partner, callback_server, monkeypa
 
     session_id, photo = deliver_photo(partner, callback_server)
     token = bytes(session_row(session_id)["mark_token"])
-    monkeypatch.setattr(jobs, "extract_isolated", lambda data, mime, sizes, key: [(800, 600, token, api_module.TRACE_MIN_AGREEMENT - 0.01)])
+    monkeypatch.setattr(jobs, "extract_isolated", lambda data, mime, sizes, key: ([(800, 600, token, api_module.TRACE_MIN_AGREEMENT - 0.01)], bytes(32)))
     assert post_trace(partner["key"], photo).json() == {"found": False}
-    monkeypatch.setattr(jobs, "extract_isolated", lambda data, mime, sizes, key: [(800, 600, token, api_module.TRACE_MIN_AGREEMENT)])
+    monkeypatch.setattr(jobs, "extract_isolated", lambda data, mime, sizes, key: ([(800, 600, token, api_module.TRACE_MIN_AGREEMENT)], bytes(32)))
     assert post_trace(partner["key"], photo).json()["found"] is True
+
+
+def test_mark_copied_into_other_content_is_reported_unverified(partner, callback_server, logs):
+    from photoguard import invisible
+    from photoguard.image import _luma, normalize
+
+    session_id, photo = deliver_photo(partner, callback_server)
+    with Image.open(io.BytesIO(photo)) as im:
+        slots = invisible._shares(_luma(im.convert("RGB")).astype(np.float64)) > 0.5
+    attacker_key = b"attacker-key-not-the-server-key"
+    perm, mask = invisible._keyed(attacker_key)
+    forged = np.packbits(slots[perm].astype(np.uint8) ^ mask).tobytes()
+    with Image.open(io.BytesIO(textured_jpeg(seed=99))) as im:
+        other = io.BytesIO()
+        im.transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(other, "JPEG", quality=92)
+    fake = normalize(other.getvalue(), "image/jpeg", forged, attacker_key).jpeg
+    body = post_trace(partner["key"], fake).json()
+    assert body["found"] is True and body["session_id"] == session_id
+    assert body["verified"] is False
+    assert any("security_event kind=trace_unverified" in line for line in logs)
+
+
+def test_session_without_stored_fingerprint_reports_verified_unknown(partner, callback_server):
+    from tests.conftest import force
+
+    session_id, photo = deliver_photo(partner, callback_server)
+    force(session_id, image_fingerprint=None)
+    body = post_trace(partner["key"], photo).json()
+    assert body["found"] is True and body["verified"] is None
+

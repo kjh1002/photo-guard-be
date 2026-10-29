@@ -9,5 +9,6 @@ ALTER TABLE partners ADD COLUMN IF NOT EXISTS allowed_cidrs VARCHAR(512);
 -- 2026-10-21: 비가시 표식 토큰·전송 사진 크기 (출처 조회)
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS mark_token BYTEA;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS image_width INTEGER;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS image_fingerprint BYTEA;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS image_height INTEGER;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sessions_mark_token ON sessions (mark_token);

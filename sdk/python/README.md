@@ -47,7 +47,7 @@ pg.session_state(created["session_id"])   # created|opened|processing|delivered|
 
 ```python
 result = pg.trace(leaked_bytes)            # JPEG·PNG, 10MiB 이하. 제휴사당 분당 10회
-# {"found": True, "session_id": "s_…", "state": "delivered", "mode": "group", "exposed_count": 2,
+# {"found": True, "verified": True, "session_id": "s_…", "state": "delivered", "mode": "group", "exposed_count": 2,
 #  "completed_at": "…", "confidence": 0.97}   또는   {"found": False}
 ```
 `session_id`로 제휴사 DB의 게시글·칸을 찾으면 됩니다. 표식은 세션 단위이므로 "어느 게시물의 사진인지"까지 알 수 있고,

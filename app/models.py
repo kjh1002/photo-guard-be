@@ -77,6 +77,7 @@ class Session(Base):
     error_code: Mapped[str | None] = mapped_column(String(32))
     # 전송된 사진의 비가시 표식 토큰과 최종 크기 (출처 조회용, 외부API설계 §12)
     mark_token: Mapped[bytes | None] = mapped_column(LargeBinary(8), unique=True)
+    image_fingerprint: Mapped[bytes | None] = mapped_column(LargeBinary(32))
     image_width: Mapped[int | None] = mapped_column(Integer)
     image_height: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = _now()

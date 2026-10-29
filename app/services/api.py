@@ -40,10 +40,18 @@ from app.core.errors import (
     SessionGone,
     SessionProcessing,
 )
-from app.core.security import check_origin, keyed_hash, open_secret, rate_limit, seal_secret, security_event
+from app.core.security import (
+    check_origin,
+    keyed_hash,
+    open_secret,
+    rate_limit,
+    rate_refund,
+    seal_secret,
+    security_event,
+)
 from app.core.upload import SESSION_LOCK_SECONDS, PartnerUploadSlot, UploadSlot, receive_upload
 from app.models import RULES_VERSION, TERMINAL_STATES, Partner, Session
-from photoguard.image import NormalizedImage
+from photoguard.image import NormalizedImage, fingerprint_matches
 
 log = logging.getLogger("photoguard")
 partner_router = APIRouter()
@@ -244,9 +252,6 @@ def _not_moved(partner: Partner, s: Session, fallback: AppError) -> AppError:
     return _closed(partner, s) if s.state == "expired" else fallback
 
 
-def _complete_limits(s: Session) -> None:
-    rate_limit("complete_session", s.id, COMPLETE_PER_SESSION, get_settings().session_ttl_seconds)
-    rate_limit("complete_partner", s.partner_id, COMPLETE_PER_PARTNER, COMPLETE_PARTNER_WINDOW)
 
 
 @browser_router.get("/session")
@@ -270,7 +275,6 @@ def get_session(s: SessionDep) -> dict:
 
 @browser_router.post("/session/complete")
 async def complete(request: Request, s: SessionDep) -> dict:
-    await run_in_threadpool(_complete_limits, s)
     partner = await run_in_threadpool(_load_partner, s.partner_id)
     if s.state == "processing":
         raise SessionProcessing()
@@ -285,7 +289,13 @@ async def complete(request: Request, s: SessionDep) -> dict:
                                    processing_deadline=deadline):
         raise await run_in_threadpool(_not_moved, partner, s, SessionProcessing())  # 동시 완료: 선점한 요청 하나만 진행
     reopen = True
+    charged = False
     try:
+        await run_in_threadpool(rate_limit, "complete_session", s.id, COMPLETE_PER_SESSION,
+                                get_settings().session_ttl_seconds)
+        charged = True
+        await run_in_threadpool(rate_limit, "complete_partner", s.partner_id, COMPLETE_PER_PARTNER,
+                                COMPLETE_PARTNER_WINDOW)
         # 제휴사별 상한 안에서 본문을 먼저 다 받고, 프로세스 전역 슬롯은 처리 단계에서만 잡는다 (보안점검 2026-10-27:
         # 한 테넌트의 느린 업로드가 전역 슬롯을 점유해 다른 테넌트를 막지 못하게)
         async with PartnerUploadSlot(s.partner_id):
@@ -303,10 +313,15 @@ async def complete(request: Request, s: SessionDep) -> dict:
                 image = await run_in_threadpool(jobs.normalize_isolated, data, mime, mark, get_settings().invisible_key())
                 del data
                 if not await run_in_threadpool(sessions.move, s.id, ("processing",), "processing", attempt,
-                                               mark_token=mark, image_width=image.width, image_height=image.height):
+                                               mark_token=mark, image_fingerprint=image.fingerprint, image_width=image.width,
+                                               image_height=image.height):
                     raise Conflict()  # 처리 중 만료·소유권 변경: 추적 토큰을 못 남기므로 전송하지 않는다 (reopen 유지)
                 reopen = False  # 이 뒤는 전송 결과를 원장에 기록한다. 전송 전 확정 실패만 opened로 복귀한다
                 result = await run_in_threadpool(_deliver_and_record, partner, s, attempt, meta, exposed, image, mark)
+    except (Busy, RateLimited):
+        if charged:
+            await run_in_threadpool(rate_refund, "complete_session", s.id)
+        raise
     finally:
         if reopen:
             await run_in_threadpool(_reopen, s.id, attempt)
@@ -343,7 +358,7 @@ def _deliver_and_record(partner: Partner, s: Session, attempt: str, meta: Comple
                 s.id, ("processing",), outcome.result, attempt, mode=meta.mode, exposed_count=len(exposed),
                 full_review_confirmed=True, no_exposed_confirmed=meta.no_exposed_confirmed, rules_version=RULES_VERSION,
                 delivery_attempts=outcome.attempts, error_code=outcome.error_code, completed_at=func.now(),
-                mark_token=mark, image_width=image.width, image_height=image.height,
+                mark_token=mark, image_fingerprint=image.fingerprint, image_width=image.width, image_height=image.height,
             )
             break
         except SQLAlchemyError as exc:
@@ -366,7 +381,8 @@ async def trace(request: Request, partner: PartnerDep) -> dict:
             raise RequestValidationError([{"loc": ("body", "field")}])
         async with UploadSlot(f"trace-{partner.id}"):
             sizes = await run_in_threadpool(sessions.recent_sizes, partner.id, TRACE_SIZE_CANDIDATES)
-            marks = await run_in_threadpool(jobs.extract_isolated, data, mime, sizes, get_settings().invisible_key())
+            marks, fingerprint = await run_in_threadpool(jobs.extract_isolated, data, mime, sizes,
+                                                         get_settings().invisible_key())
             del data
     # 일치도가 낮은 후보는 우연 일치로 보고 쓰지 않는다 (보안점검 2026-10-27: trace 결과는 증거가 아니라 조사 단서)
     marks = [m for m in marks if m[3] >= TRACE_MIN_AGREEMENT]
@@ -375,9 +391,12 @@ async def trace(request: Request, partner: PartnerDep) -> dict:
         security_event("trace_not_found", partner=partner.id)
         return {"found": False}
     agreement = next(m[3] for m in marks if m[2] == found.mark_token)
-    log.info("trace matched session=%s", found.id)
+    verified = None if found.image_fingerprint is None else fingerprint_matches(found.image_fingerprint, fingerprint)
+    if verified is False:
+        security_event("trace_unverified", partner=partner.id)
+    log.info("trace matched session=%s verified=%s", found.id, verified)
     return {
-        "found": True, "session_id": found.id, "state": found.state, "mode": found.mode,
+        "found": True, "verified": verified, "session_id": found.id, "state": found.state, "mode": found.mode,
         "exposed_count": found.exposed_count, "confidence": round(agreement, 3),
         "completed_at": found.completed_at.isoformat() if found.completed_at else None,
     }
