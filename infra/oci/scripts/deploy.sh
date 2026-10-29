@@ -34,8 +34,13 @@ lb_backend() { # <ip> <drain true|false>
 push_fe() { # 고정 스크립트(sudoers 허용 목록)로만 푼다. 컨테이너가 ./fe 를 바인드 마운트하므로 제자리에 풀고, 해시 이름이라 묵은 파일은 무해
   tar -czf - -C "$FE_DIST" . | connect "$1" sudo /opt/photoguard/bin/push-fe.sh
 }
-push_nginx() { # 레포의 deploy/nginx.conf(운영·로컬 공통) + 운영 realip 조각. 노드에서 nginx -t 통과 시에만 교체·reload
-  tar -czf - -C "$root/../../deploy" nginx.conf -C "$root/templates" realip.conf | connect "$1" sudo /opt/photoguard/bin/push-nginx.sh
+push_nginx() { # 레포의 deploy/nginx.conf(운영·로컬 공통) + 운영 realip 조각. 노드에서 nginx -t 통과 시에만 교체·reload.
+  # push-nginx.sh 가 아직 없는 노드(cloud-init 이전 생성, infra/oci/README 수동 반영 전)는 경고만 남기고 배포를 계속한다
+  if connect "$1" test -x /opt/photoguard/bin/push-nginx.sh; then
+    tar -czf - -C "$root/../../deploy" nginx.conf -C "$root/templates" realip.conf | connect "$1" sudo -n /opt/photoguard/bin/push-nginx.sh
+  else
+    echo "$1: push-nginx.sh not installed; nginx config not updated (see infra/oci/README.md)" >&2
+  fi
 }
 # CI concurrency 또는 운영자 1인이 실행. 서로 다른 호스트에서 동시 실행 금지.
 [[ "${FE_ONLY:-}" == 1 ]] || connect db1 sudo /opt/photoguard/release.sh "$image" < "$archive"
