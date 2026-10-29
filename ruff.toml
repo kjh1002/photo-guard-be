@@ -1,0 +1,9 @@
+# 보안·결함 규칙만 (S: bandit 계열, B: bugbear, F: 미사용·미정의). 스타일 규칙은 빌드라인을 늘리지 않으므로 제외
+line-length = 120
+target-version = "py312"
+[lint]
+select = ["F", "B", "S"]
+ignore = ["B008"]  # FastAPI Depends() 기본값은 관용 패턴
+[lint.per-file-ignores]
+"tests/*" = ["S101", "S104", "S105", "S106"]               # 시험 코드: assert·시험용 임의 값·검사 대상 주소 문자열은 의도된 것
+"sdk/python/test_photoguard_partner.py" = ["S101", "S106", "S107"]
