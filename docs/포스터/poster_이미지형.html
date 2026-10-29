@@ -56,6 +56,21 @@ h2::before { content:""; width:18px; height:64px; border-radius:4px; background:
 @media print { html, body { zoom: 1.28; } }
 .arch-card img { display:block; max-width:100%; max-height:720px; width:auto; margin:0 auto; border:2px solid var(--line); border-radius:10px; background:#fff; }
 .arch-card ul { margin:18px 0 0; }
+.variant-이미지형 { --line:#cdd0e6; }
+.variant-이미지형 .fit { gap:26px; padding-bottom:56px; }
+.variant-이미지형 h2 { font-size:52px; margin-bottom:14px; }
+.variant-이미지형 h2::before { height:56px; }
+.variant-이미지형 .row { gap:28px; }
+.variant-이미지형 .card { padding:26px 34px; }
+.variant-이미지형 .card li + li { margin-top:8px; }
+.variant-이미지형 .problem .big { margin-top:16px; gap:16px; }
+.variant-이미지형 .shots { gap:26px; }
+.variant-이미지형 .shot figcaption { padding:16px 26px 20px; font-size:29px; line-height:1.38; }
+.variant-이미지형 .shot figcaption b { font-size:35px; margin-bottom:4px; }
+.variant-이미지형 .sec { gap:20px; }
+.variant-이미지형 .infra { gap:24px; }
+.variant-이미지형 .stats-row { gap:16px; }
+.variant-이미지형 .stats-row div { padding:20px 24px; }
 .variant-이미지형 .bottom { grid-template-columns: 1.45fr 1fr; }
 .variant-이미지형 .stats { grid-template-columns: 1fr 1fr; }
 .variant-이미지형 .stats div { padding:34px 30px; }
@@ -86,7 +101,7 @@ h2::before { content:""; width:18px; height:64px; border-radius:4px; background:
 .variant-이미지형 .infra .card h3 { font-size:38px; }
 .variant-이미지형 .infra .card li { font-size:27px; line-height:1.38; }
 .variant-이미지형 .arch-full img { width:2593px; max-width:none; } /* 고정 px: zoom 과 함께 줄어 본문과 같은 비율로 맞춰진다 (100% 면 zoom 을 줄여도 표시 크기가 그대로라 글씨만 작아짐) */
-.variant-이미지형 .arch-full .card { padding:20px; width:fit-content; margin:0 auto; }
+.variant-이미지형 .arch-full .card { padding:16px; width:fit-content; margin:0 auto; }
 .sec-compact { display:grid; grid-template-columns: repeat(2, 1fr); gap:14px 28px; background:#fff; border:2px solid var(--line); border-radius:14px; padding:26px 36px; }
 .sec-compact div { display:flex; gap:16px; align-items:baseline; font-size:28px; line-height:1.4; color:#2f3150; }
 .sec-compact div em { font-style:normal; font-size:22px; font-weight:700; color:#fff; background:var(--accent); border-radius:6px; padding:3px 10px; white-space:nowrap; }
@@ -124,25 +139,43 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
   </div>
 </section>
 <div class="body"><div class="fit">
+  <div class="row cols-2">
+    <div class="card problem"><h3>왜 필요한가</h3>
+      <p>학급 단체 사진 한 장에는 여러 아이의 얼굴, 명찰, 반 이름, 현수막이 함께 담깁니다. 동의하지 않은 아이를 가리고 배경까지 검수하는 일이 교사의 수작업으로 남아 있고, 한 번 공개된 사진은 회수할 수 없습니다.</p>
+      <div class="big">
+        <div><b>86.1%</b><span>자녀 사진을 SNS에 올린 경험이 있는 부모 (세이브더칠드런, 2021)</span></div>
+        <div><b>196건</b><span>학교 딥페이크 피해 신고, 2024년 1~8월 (교육부)</span></div>
+        <div><b>0장</b><span>우리 서버에 저장되는 사진 — 원본도, 결과물도 남기지 않는 설계</span></div>
+      </div>
+    </div>
+    <div class="card"><h3>무엇이 다른가</h3>
+      <ul>
+        <li><b>연결형</b> — 자체 회원·앨범을 만들지 않고 제휴사의 계정·학급·동의 정보를 그대로 씁니다. API 키·웹훅 비밀·IP 등록만으로 도입합니다.</li>
+        <li><b>기본 가림</b> — 탐지된 얼굴은 모두 가린 상태에서 시작하고, 단체 사진은 동의한 아이만 서버가 노출을 허용합니다.</li>
+        <li><b>전달 확정</b> — 서명·해시·멱등 ID·저장 ACK까지 확인해야 완료로 기록합니다. 불확실하면 별도 상태로 남깁니다.</li>
+        <li><b>출처 조회</b> — 결과 사진마다 세션별 비가시 표식을 넣어, 유출 사진이 어느 처리 세션에서 나왔는지 제휴사가 조회할 수 있습니다.</li>
+      </ul>
+    </div>
+  </div>
 
   <div>
     <h2>실제 화면</h2>
     <div class="shots">
-      <figure class="shot"><img src="../기획/img/round2/03-auto-mask.jpg" alt=""><figcaption><b>가리기 확인</b>브라우저 안 MediaPipe로 얼굴을 찾아 모두 가리고, 자동으로 한 것과 선생님이 확인할 것을 나눠 안내합니다.</figcaption></figure>
-      <figure class="shot"><img src="../기획/img/round2/05-group-children.jpg" alt=""><figcaption><b>보여줄 아이 고르기</b>얼굴 번호에 아이를 연결하면 동의·미응답·미동의 상태가 바로 보이고, 동의한 아이만 켤 수 있습니다.</figcaption></figure>
-      <figure class="shot"><img src="../기획/img/round2/06-review.jpg" alt=""><figcaption><b>올리기 전 확인</b>가림이 반영된 사진과 공개 아이 목록을 다시 확인하고, 남는 것·남지 않는 것을 보여준 뒤 보냅니다.</figcaption></figure>
+      <figure class="shot"><img src="../기획/img/round2/03-auto-mask.jpg" alt=""><figcaption><b>가리기 확인</b>브라우저 안 MediaPipe BlazeFace로 얼굴을 찾아 전부 가린 상태에서 시작합니다. 자동으로 처리한 것(얼굴 가림, 위치·촬영 정보 제거)과 선생님이 확인할 것(놓친 얼굴, 명찰, 배경 글자)을 나눠 안내하고, 드래그로 직접 가릴 수 있습니다.</figcaption></figure>
+      <figure class="shot"><img src="../기획/img/round2/05-group-children.jpg" alt=""><figcaption><b>보여줄 아이 고르기</b>얼굴 번호마다 아이를 연결하면 그 가족의 동의 상태가 바로 표시됩니다. 단체 사진은 동의한 아이만 켤 수 있고, 개별 사진은 한 아이만 골라 그 가족에게만 보냅니다. 얼굴 인식으로 신원을 판정하지 않습니다.</figcaption></figure>
+      <figure class="shot"><img src="../기획/img/round2/06-review.jpg" alt=""><figcaption><b>올리기 전 확인</b>가림이 실제로 반영된 사진과 공개할 아이 목록을 다시 보여 줍니다. 올리면 남는 것(가린 사진·아이 목록·확인 기록)과 남지 않는 것(원본·얼굴 위치)을 함께 알리고, 전체 확인을 마쳐야 보낼 수 있습니다.</figcaption></figure>
     </div>
   </div>
 
   <div>
     <h2>보안약점을 설계로 막았습니다</h2>
-    <div class="sec-compact">
-      <div><em>인증</em><b>라우트 전수 강제</b>모든 라우트가 제휴사 키 또는 세션 토큰 중 하나를 선언해야 기동 — 인증 빠진 API 불가</div>
-      <div><em>상태</em><b>조건부 전이 원장</b>세션 상태는 PostgreSQL 조건부 UPDATE로만 — 동시 완료·취소·만료 경합 차단</div>
-      <div><em>입력</em><b>서버 재검증</b>허용 모드·아동 목록·중복 ID·단체 동의·개별 1명·검수 확인값을 서버가 다시 검사</div>
-      <div><em>격리</em><b>이미지 처리 분리</b>비밀을 지운 별도 프로세스에서 10초·1 GiB 제한, 결과는 고정 형식 바이트만</div>
-      <div><em>외부</em><b>SSRF 없는 콜백</b>HTTPS·공인 IP만, 접속 시점 DNS 재검사 후 그 IP로 연결, 리다이렉트 비추종</div>
-      <div><em>비밀</em><b>최소 권한</b>키·토큰은 HMAC 해시, 웹훅 비밀은 AES-GCM, DB 역할 분리, 비밀은 Vault에서만</div>
+    <div class="sec">
+      <div class="card"><h3><em>인증</em>라우트 전수 강제</h3><p>모든 라우트가 제휴사 Bearer 키 또는 세션 토큰 중 정확히 하나를 선언해야 기동됩니다. 인증 빠진 API가 생길 수 없습니다.</p></div>
+      <div class="card"><h3><em>상태</em>조건부 전이 원장</h3><p>세션 상태는 PostgreSQL 조건부 UPDATE로만 바뀝니다. 동시 완료·취소·만료가 겹쳐도 한 요청만 진행합니다.</p></div>
+      <div class="card"><h3><em>입력</em>서버 재검증</h3><p>허용 모드·아동 목록·중복 ID·단체 동의·개별 1명·검수 확인값을 서버가 다시 검사합니다. 브라우저 조작으로 미동의 아이를 노출할 수 없습니다.</p></div>
+      <div class="card"><h3><em>격리</em>이미지 처리 분리</h3><p>디코딩·정규화는 비밀을 지운 별도 프로세스에서 10초·1 GiB 제한으로 실행하고, 결과는 고정 형식 바이트로만 받습니다.</p></div>
+      <div class="card"><h3><em>외부</em>SSRF 없는 콜백</h3><p>운영 콜백은 HTTPS·공인 IP만. 접속 시점에 DNS를 다시 검사해 그 IP로 연결하고 리다이렉트는 따르지 않습니다.</p></div>
+      <div class="card"><h3><em>비밀</em>최소 권한</h3><p>API 키·토큰은 HMAC 해시로, 웹훅 비밀은 AES-GCM으로 저장. DB 역할을 조회·운영·관리자로 나누고 비밀은 Vault에서만 읽습니다.</p></div>
     </div>
   </div>
 

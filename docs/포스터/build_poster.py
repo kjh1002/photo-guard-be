@@ -35,9 +35,9 @@ PROBLEM_STRIP = '''  <div class="problem-strip">
 SCREENS_IMG = '''  <div>
     <h2>실제 화면</h2>
     <div class="shots">
-      <figure class="shot"><img src="../기획/img/round2/03-auto-mask.jpg" alt=""><figcaption><b>가리기 확인</b>브라우저 안 MediaPipe로 얼굴을 찾아 모두 가리고, 자동으로 한 것과 선생님이 확인할 것을 나눠 안내합니다.</figcaption></figure>
-      <figure class="shot"><img src="../기획/img/round2/05-group-children.jpg" alt=""><figcaption><b>보여줄 아이 고르기</b>얼굴 번호에 아이를 연결하면 동의·미응답·미동의 상태가 바로 보이고, 동의한 아이만 켤 수 있습니다.</figcaption></figure>
-      <figure class="shot"><img src="../기획/img/round2/06-review.jpg" alt=""><figcaption><b>올리기 전 확인</b>가림이 반영된 사진과 공개 아이 목록을 다시 확인하고, 남는 것·남지 않는 것을 보여준 뒤 보냅니다.</figcaption></figure>
+      <figure class="shot"><img src="../기획/img/round2/03-auto-mask.jpg" alt=""><figcaption><b>가리기 확인</b>브라우저 안 MediaPipe BlazeFace로 얼굴을 찾아 전부 가린 상태에서 시작합니다. 자동으로 처리한 것(얼굴 가림, 위치·촬영 정보 제거)과 선생님이 확인할 것(놓친 얼굴, 명찰, 배경 글자)을 나눠 안내하고, 드래그로 직접 가릴 수 있습니다.</figcaption></figure>
+      <figure class="shot"><img src="../기획/img/round2/05-group-children.jpg" alt=""><figcaption><b>보여줄 아이 고르기</b>얼굴 번호마다 아이를 연결하면 그 가족의 동의 상태가 바로 표시됩니다. 단체 사진은 동의한 아이만 켤 수 있고, 개별 사진은 한 아이만 골라 그 가족에게만 보냅니다. 얼굴 인식으로 신원을 판정하지 않습니다.</figcaption></figure>
+      <figure class="shot"><img src="../기획/img/round2/06-review.jpg" alt=""><figcaption><b>올리기 전 확인</b>가림이 실제로 반영된 사진과 공개할 아이 목록을 다시 보여 줍니다. 올리면 남는 것(가린 사진·아이 목록·확인 기록)과 남지 않는 것(원본·얼굴 위치)을 함께 알리고, 전체 확인을 마쳐야 보낼 수 있습니다.</figcaption></figure>
     </div>
   </div>
 '''
@@ -130,7 +130,7 @@ BOTTOM_TEXT = '''  <div class="bottom">
     </div>
   </div>
 ''' + INFRA
-VARIANTS = {"이미지형": ("", SCREENS_IMG, SEC_COMPACT, BOTTOM_IMG), "텍스트형": (PROBLEM_FULL, SCREENS_TEXT, SEC_FULL, BOTTOM_TEXT)}
+VARIANTS = {"이미지형": (PROBLEM_FULL, SCREENS_IMG, SEC_FULL, BOTTOM_IMG), "텍스트형": (PROBLEM_FULL, SCREENS_TEXT, SEC_FULL, BOTTOM_TEXT)}
 OUT.mkdir(parents=True, exist_ok=True)
 for name, (problem, screens, security, bottom) in VARIANTS.items():
     html = HERE / f"poster_{name}.html"
