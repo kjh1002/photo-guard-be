@@ -16,10 +16,9 @@ html, body { margin:0; width:2953px; height:3543px; background:#fff; font-family
 .hero .team b { display:block; font-size:62px; font-weight:800; }
 .hero .team span { font-size:30px; opacity:.85; }
 .hero .flow { margin-top:30px; display:grid; grid-template-columns: repeat(4, 1fr); gap:22px; }
-.hero .step { background:rgba(255,255,255,.14); border:2px solid rgba(255,255,255,.35); border-radius:12px; padding:18px 26px; display:flex; align-items:center; gap:18px; }
-.hero .step i { flex:none; font-style:normal; font-weight:800; font-size:30px; color:#fff; background:rgba(255,255,255,.22); border-radius:50%; width:56px; height:56px; display:flex; align-items:center; justify-content:center; }
-.hero .step b { display:block; font-size:36px; font-weight:700; margin-bottom:2px; }
-.hero .step span { font-size:27px; line-height:1.35; opacity:.92; display:block; }
+.hero .step { background:rgba(255,255,255,.14); border:2px solid rgba(255,255,255,.35); border-radius:12px; padding:20px 28px; }
+.hero .step b { display:block; font-size:36px; font-weight:700; margin-bottom:6px; }
+.hero .step span { font-size:28px; line-height:1.4; opacity:.92; display:block; text-wrap:pretty; }
 .body { flex:1; min-height:0; background:var(--bg); }
 .fit { padding:60px 160px 70px; display:flex; flex-direction:column; gap:44px; }
 h2 { font-size:60px; font-weight:800; margin:0 0 24px; display:flex; align-items:center; gap:20px; }
@@ -156,6 +155,11 @@ h2::before { content:""; width:18px; height:64px; border-radius:4px; background:
 .variant-이미지형 .infra .card h3 { font-size:44px; margin-bottom:12px; }
 .variant-이미지형 .infra .card li { font-size:35px; line-height:1.42; }
 .variant-이미지형 .infra .card li + li { margin-top:10px; }
+
+p, li, figcaption, .stats span, .card h3, .shot .t, h2 { text-wrap: pretty; }
+.variant-이미지형 .card p, .variant-이미지형 .card li, .variant-이미지형 .sec .card p, .variant-이미지형 .infra .card li, .variant-이미지형 .shot figcaption { line-height:1.5; }
+.variant-이미지형 .card h3, .variant-이미지형 .sec .card h3, .variant-이미지형 .infra .card h3 { margin-top:0; margin-bottom:12px; line-height:1.2; }
+.variant-이미지형 .arch-row > div > h2, .variant-이미지형 .flow3 .shot .t { line-height:1.2; }
 </style>
 <script>
 function fitOnce() {
@@ -180,10 +184,10 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
   <div class="tag2">기존 알림장에 연결하는 아동 사진 보호 모듈</div>
   <div class="team"><b>퍼플팀</b><span>프론트엔드·편집기·UX / 백엔드·연동 SDK·인프라·보안</span></div>
   <div class="flow">
-    <div class="step"><i>1</i><div><b>세션 발급</b><span>제휴사 알림장이 API 키로 세션을 열고 화면을 띄웁니다</span></div></div>
-    <div class="step"><i>2</i><div><b>교사 검수 · 가림</b><span>브라우저에서 얼굴을 찾아 가리고 직접 보완합니다</span></div></div>
-    <div class="step"><i>3</i><div><b>서버 재검증</b><span>동의 규칙 재검사 · 재인코딩 · 비가시 표식 삽입</span></div></div>
-    <div class="step"><i>4</i><div><b>서명 전달 · 저장 확인</b><span>HMAC 서명 콜백으로 제휴사 저장을 확인하고 복귀</span></div></div>
+    <div class="step"><b>세션 발급</b><span>제휴사 알림장이 API 키로 세션을 열고 화면을 띄웁니다</span></div>
+    <div class="step"><b>교사 검수 · 가림</b><span>브라우저에서 얼굴을 찾아 가리고 직접 보완합니다</span></div>
+    <div class="step"><b>서버 재검증</b><span>동의 규칙 재검사 · 재인코딩 · 비가시 표식 삽입</span></div>
+    <div class="step"><b>서명 전달 · 저장 확인</b><span>HMAC 서명 콜백으로 제휴사 저장을 확인하고 복귀</span></div>
   </div>
 </section>
 <div class="body"><div class="fit">
