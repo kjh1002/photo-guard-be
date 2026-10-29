@@ -26,7 +26,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 TIMESTAMP_WINDOW = 300  # 콜백 타임스탬프 허용 오차(초)
@@ -55,6 +55,12 @@ class GatewayError(Exception):
 
 class CallbackRejected(Exception):
     """콜백 검증 실패. 400으로 응답하고 본문은 저장하지 않는다."""
+
+
+class DuplicateDelivery(Exception):
+    def __init__(self, delivery_id: str):
+        super().__init__(delivery_id)
+        self.ack = {"delivery_id": delivery_id, "status": "stored"}
 
 
 def new_state() -> str:
@@ -145,10 +151,13 @@ class PhotoGuard:
         return data
 
     # ---------------------------------------------------------------- 게이트웨이 → 제휴사 (콜백)
-    def verify_callback(self, headers: Mapping[str, str], payload: bytes, photo: bytes, now: float | None = None) -> dict:
+    def verify_callback(self, headers: Mapping[str, str], payload: bytes, photo: bytes, now: float | None = None,
+                        stored_hash: Callable[[str], str | None] | None = None) -> dict:
         """연동가이드 §4 검사 (1) 시간 창 (2) 서명 (3) partner_id (4) delivery_id 일치 (5) 사진 해시·길이.
         headers는 대소문자 무관 조회가 되는 매핑(대부분의 프레임워크 request.headers). payload는 **원본 바이트**여야 한다
-        (프레임워크가 str로 디코딩했다면 .encode("utf-8")). 통과하면 payload dict를 돌려준다. (6) delivery_id 유일 처리는 호출 측이 한다."""
+        (프레임워크가 str로 디코딩했다면 .encode("utf-8")). 통과하면 payload dict를 돌려준다.
+        (6) stored_hash(delivery_id)가 이미 받은 콜백의 sha256(payload+photo)를 돌려주면 같은 내용은 DuplicateDelivery,
+        다른 내용은 CallbackRejected("conflict"). 저장할 때 같은 해시를 (partner_id, delivery_id) UNIQUE와 함께 기록한다."""
         h = {k.lower(): v for k, v in headers.items()}
         ts = h.get("photoguard-timestamp", "")
         if not (ts.isascii() and ts.isdigit() and len(ts) <= 12) or abs((now if now is not None else time.time()) - int(ts)) > TIMESTAMP_WINDOW:
@@ -168,6 +177,12 @@ class PhotoGuard:
             raise CallbackRejected("payload") from None
         if not ok:
             raise CallbackRejected("payload")
+        if stored_hash is not None:
+            previous = stored_hash(data["delivery_id"])
+            if previous is not None:
+                if not hmac.compare_digest(previous, hashlib.sha256(payload + photo).hexdigest()):
+                    raise CallbackRejected("conflict")
+                raise DuplicateDelivery(data["delivery_id"])
         return data
 
 

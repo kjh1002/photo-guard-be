@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from photoguard_partner import CallbackRejected, PhotoGuard, sign_for_test
+from photoguard_partner import CallbackRejected, DuplicateDelivery, PhotoGuard, sign_for_test
 
 PG = PhotoGuard(base_url="https://pg.example", partner_id="cp_01234567", api_key="pk_live_x", webhook_secret="whsec_test")
 PHOTO = b"\xff\xd8\xff\xe0" + b"\x01" * 64 + b"\xff\xd9"
@@ -46,3 +46,14 @@ def test_decoded_payload_must_be_reencoded():
     body = payload()
     text = body.decode("utf-8")  # 프레임워크가 str로 준 경우
     assert PG.verify_callback(headers(body), text.encode("utf-8"), PHOTO, now=NOW)
+
+
+def test_stored_hash_duplicate_and_conflict():
+    body = payload()
+    same = hashlib.sha256(body + PHOTO).hexdigest()
+    assert PG.verify_callback(headers(body), body, PHOTO, now=NOW, stored_hash=lambda _: None)["delivery_id"] == "s_1"
+    with pytest.raises(DuplicateDelivery) as dup:
+        PG.verify_callback(headers(body), body, PHOTO, now=NOW, stored_hash=lambda _: same)
+    assert dup.value.ack == {"delivery_id": "s_1", "status": "stored"}
+    with pytest.raises(CallbackRejected):
+        PG.verify_callback(headers(body), body, PHOTO, now=NOW, stored_hash=lambda _: "0" * 64)

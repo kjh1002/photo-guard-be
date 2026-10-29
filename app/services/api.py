@@ -346,8 +346,8 @@ def _deliver_and_record(partner: Partner, s: Session, attempt: str, meta: Comple
                 mark_token=mark, image_width=image.width, image_height=image.height,
             )
             break
-        except SQLAlchemyError:
-            continue
+        except SQLAlchemyError as exc:
+            log.warning("ledger update retry session=%s error=%s", s.id, type(exc).__name__)
     sessions.drop_snapshot(s.id)
     if not recorded:  # 전송 뒤 원장 갱신 실패: 결과를 확정할 수 없다 (외부API설계 §3)
         log.error("ledger update failed session=%s result=%s", s.id, outcome.result)
