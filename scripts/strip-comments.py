@@ -66,12 +66,12 @@ def main(root: pathlib.Path) -> None:
     n = 0
     for p in root.rglob("*"):
         if not p.is_file() or ".git" in p.parts or "node_modules" in p.parts: continue
-        if p.suffix not in (".py", ".css", ".html", ".conf", ".sh", ".yaml", ".yml", ".toml", ".sql") and p.name not in ("Dockerfile", ".gitignore", ".dockerignore"): continue
+        if p.suffix not in (".py", ".css", ".html", ".conf", ".sh", ".yaml", ".yml", ".toml", ".sql") and p.name not in ("Dockerfile", ".gitignore", ".dockerignore", "requirements.lock", "requirements.txt"): continue
         s = p.read_text(encoding="utf-8")
         if p.suffix == ".py": t = strip_py(s)
         elif p.suffix in (".css",): t = strip_block(s, r"/\*.*?\*/")
         elif p.suffix in (".html",): t = strip_block(s, r"<!--.*?-->")
-        elif p.suffix in (".conf", ".sh", ".yaml", ".yml", ".toml") or p.name in ("Dockerfile", ".gitignore", ".dockerignore"): t = strip_line_comments(s, "#")
+        elif p.suffix in (".conf", ".sh", ".yaml", ".yml", ".toml") or p.name in ("Dockerfile", ".gitignore", ".dockerignore", "requirements.lock", "requirements.txt"): t = strip_line_comments(s, "#")
         elif p.suffix == ".sql": t = strip_line_comments(s, "--")
         else: continue
         if t != s: p.write_text(t, encoding="utf-8"); n += 1
