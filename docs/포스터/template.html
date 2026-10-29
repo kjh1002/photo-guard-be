@@ -89,8 +89,8 @@ h2::before { content:""; width:18px; height:64px; border-radius:4px; background:
 .variant-이미지형 .infra .card { padding:28px 32px; }
 .variant-이미지형 .infra .card h3 { font-size:38px; }
 .variant-이미지형 .infra .card li { font-size:27px; line-height:1.38; }
-.variant-이미지형 .arch-full img { width:100%; }
-.variant-이미지형 .arch-full .card { padding:20px; }
+.variant-이미지형 .arch-full img { width:2593px; max-width:none; } /* 고정 px: zoom 과 함께 줄어 본문과 같은 비율로 맞춰진다 (100% 면 zoom 을 줄여도 표시 크기가 그대로라 글씨만 작아짐) */
+.variant-이미지형 .arch-full .card { padding:20px; width:fit-content; margin:0 auto; }
 .sec-compact { display:grid; grid-template-columns: repeat(2, 1fr); gap:14px 28px; background:#fff; border:2px solid var(--line); border-radius:14px; padding:26px 36px; }
 .sec-compact div { display:flex; gap:16px; align-items:baseline; font-size:28px; line-height:1.4; color:#2f3150; }
 .sec-compact div em { font-style:normal; font-size:22px; font-weight:700; color:#fff; background:var(--accent); border-radius:6px; padding:3px 10px; white-space:nowrap; }
@@ -101,10 +101,16 @@ h2::before { content:""; width:18px; height:64px; border-radius:4px; background:
 </style>
 <script>
 function fitOnce() {
+  // 폭에 묶인 이미지는 zoom을 줄여도 표시 높이가 그대로라 한 번의 비례 계산으로는 안 맞는다 → 실제 표시 높이로 수렴할 때까지 반복
   const body = document.querySelector('.body'), fit = document.querySelector('.fit');
-  fit.style.zoom = '1';
-  const z = body.clientHeight / fit.offsetHeight * 0.995;
-  fit.style.zoom = z.toFixed(3);
+  const target = body.clientHeight * 0.995;
+  let z = 1;
+  for (let i = 0; i < 10; i++) {
+    fit.style.zoom = z.toFixed(4);
+    const h = fit.getBoundingClientRect().height;
+    if (Math.abs(h - target) < 1) break;
+    z = z * target / h;
+  }
   document.body.dataset.fitted = fit.style.zoom;
 }
 window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); setTimeout(fitOnce, 1500); document.fonts.ready.then(fitOnce); });
