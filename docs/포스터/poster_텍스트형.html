@@ -6,19 +6,20 @@
 * { box-sizing: border-box; }
 html, body { margin:0; width:2953px; height:3543px; background:#fff; font-family: Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color:var(--ink); letter-spacing:-0.01em; word-break: keep-all; }
 .poster { position:relative; width:2953px; height:3543px; overflow:hidden; display:flex; flex-direction:column; }
-.hero { background: linear-gradient(135deg, #2a1f73 0%, #4b3bc9 55%, #7c5cf6 100%); color:#fff; padding:80px 150px 76px; position:relative; }
-.hero .kicker { font-size:40px; font-weight:600; opacity:.85; letter-spacing:.02em; }
-.hero h1 { font-size:150px; font-weight:800; margin:18px 0 14px; line-height:1.05; display:flex; align-items:center; gap:40px; }
-.hero h1 img { width:150px; height:150px; filter: brightness(0) invert(1); }
-.hero .tag { font-size:52px; font-weight:500; line-height:1.35; opacity:.95; max-width:2400px; }
-.hero .team { position:absolute; right:150px; top:120px; text-align:right; }
-.hero .team b { display:block; font-size:72px; font-weight:800; }
-.hero .team span { font-size:36px; opacity:.85; }
-.hero .flow { margin-top:48px; display:grid; grid-template-columns: repeat(4, 1fr); gap:28px; }
-.hero .step { background:rgba(255,255,255,.14); border:2px solid rgba(255,255,255,.35); border-radius:12px; padding:30px 36px; }
-.hero .step i { display:inline-block; font-style:normal; font-weight:700; font-size:26px; letter-spacing:.04em; color:#fff; background:rgba(255,255,255,.22); border-radius:6px; padding:6px 14px; margin-bottom:14px; }
-.hero .step b { display:block; font-size:42px; font-weight:700; margin-bottom:8px; }
-.hero .step span { font-size:30px; line-height:1.42; opacity:.92; }
+.hero { background: linear-gradient(135deg, #2a1f73 0%, #4b3bc9 55%, #7c5cf6 100%); color:#fff; padding:54px 150px 46px; position:relative; }
+.hero .kicker { font-size:34px; font-weight:600; opacity:.85; letter-spacing:.02em; }
+.hero h1 { font-size:124px; font-weight:800; margin:10px 0 10px; line-height:1.05; display:flex; align-items:center; gap:32px; }
+.hero h1 img { width:124px; height:124px; filter: brightness(0) invert(1); }
+.hero .tag { font-size:50px; font-weight:700; line-height:1.3; }
+.hero .tag2 { font-size:38px; font-weight:500; opacity:.9; margin-top:4px; }
+.hero .team { position:absolute; right:150px; top:70px; text-align:right; }
+.hero .team b { display:block; font-size:62px; font-weight:800; }
+.hero .team span { font-size:30px; opacity:.85; }
+.hero .flow { margin-top:30px; display:grid; grid-template-columns: repeat(4, 1fr); gap:22px; }
+.hero .step { background:rgba(255,255,255,.14); border:2px solid rgba(255,255,255,.35); border-radius:12px; padding:18px 26px; display:flex; align-items:center; gap:18px; }
+.hero .step i { flex:none; font-style:normal; font-weight:800; font-size:30px; color:#fff; background:rgba(255,255,255,.22); border-radius:50%; width:56px; height:56px; display:flex; align-items:center; justify-content:center; }
+.hero .step b { display:block; font-size:36px; font-weight:700; margin-bottom:2px; }
+.hero .step span { font-size:27px; line-height:1.35; opacity:.92; display:block; }
 .body { flex:1; min-height:0; background:var(--bg); }
 .fit { padding:60px 160px 70px; display:flex; flex-direction:column; gap:44px; }
 h2 { font-size:60px; font-weight:800; margin:0 0 24px; display:flex; align-items:center; gap:20px; }
@@ -119,6 +120,42 @@ h2::before { content:""; width:18px; height:64px; border-radius:4px; background:
 .screens-text { display:grid; grid-template-columns: repeat(3, 1fr); gap:34px; }
 .screens-text .card h3 { font-size:42px; }
 .screens-text .card p { font-size:31px; color:#2f3150; }
+
+.variant-이미지형 .card p, .variant-이미지형 .card li { font-size:38px; line-height:1.45; }
+.variant-이미지형 .card h3 { font-size:48px; }
+.variant-이미지형 .card li + li { margin-top:10px; }
+.variant-이미지형 .card ul { padding-left:40px; }
+.variant-이미지형 .flow3 { display:grid; grid-template-columns: 1fr 64px 1fr 64px 1fr; gap:0 10px; align-items:start; }
+.variant-이미지형 .flow3 .arr { font-size:110px; font-weight:800; color:var(--accent); display:flex; align-items:center; justify-content:center; height:760px; margin-top:84px; }
+.variant-이미지형 .shot { display:flex; flex-direction:column; }
+.variant-이미지형 .shot .t { font-size:46px; font-weight:800; color:var(--purple); padding:22px 32px; border-bottom:2px solid var(--line); background:var(--soft); }
+.variant-이미지형 .shot .view { position:relative; aspect-ratio: 16/10; overflow:hidden; background:#f3f3fa; }
+.variant-이미지형 .shot .view img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; aspect-ratio:auto; }
+.variant-이미지형 .shot .view img.right { object-position:right center; }
+.variant-이미지형 .shot .hl { position:absolute; border:7px solid #ff6a3d; border-radius:12px; box-shadow:0 0 0 4px rgba(255,255,255,.85); }
+.variant-이미지형 .shot .tip { position:absolute; background:#ff6a3d; color:#fff; font-size:28px; font-weight:700; padding:8px 18px; border-radius:8px; white-space:nowrap; }
+.variant-이미지형 .shot figcaption { padding:22px 32px 26px; font-size:36px; line-height:1.42; }
+.variant-이미지형 .sec { gap:22px; }
+.variant-이미지형 .sec .card { padding:26px 34px; }
+.variant-이미지형 .sec .card h3 { font-size:42px; margin-bottom:10px; gap:14px; }
+.variant-이미지형 .sec .card h3 em { font-size:26px; padding:5px 14px; }
+.variant-이미지형 .sec .card p { font-size:35px; line-height:1.42; }
+.variant-이미지형 .arch-row { grid-template-columns: 1.45fr 1fr; gap:28px; }
+.variant-이미지형 .arch-img { padding:14px; }
+.variant-이미지형 .arch-img svg { display:block; width:100%; height:auto; border:2px solid var(--line); border-radius:10px; background:#fff; }
+.variant-이미지형 .scope li { font-size:35px; }
+.variant-이미지형 .scope li b { color:var(--purple); }
+.variant-이미지형 .stats { grid-template-columns: 1fr 1fr; gap:18px; }
+.variant-이미지형 .stats div { padding:24px 26px; }
+.variant-이미지형 .stats div.key { border-color:var(--accent); background:var(--soft); }
+.variant-이미지형 .stats b { font-size:62px; }
+.variant-이미지형 .stats span { font-size:30px; margin-top:6px; }
+.variant-이미지형 h2.mt { margin-top:26px; }
+.variant-이미지형 .infra { gap:24px; }
+.variant-이미지형 .infra .card { padding:28px 34px; }
+.variant-이미지형 .infra .card h3 { font-size:44px; margin-bottom:12px; }
+.variant-이미지형 .infra .card li { font-size:35px; line-height:1.42; }
+.variant-이미지형 .infra .card li + li { margin-top:10px; }
 </style>
 <script>
 function fitOnce() {
@@ -139,13 +176,14 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
 <section class="hero">
   <div class="kicker">2026 소프트웨어 개발보안 경진대회 · 트랙 A 자유주제</div>
   <h1><img src="../../../photo-guard-fe/public/favicon.svg" alt="">우리반 사진 지킴이</h1>
-  <div class="tag">선생님이 검수한 사진만, 동의한 아이만 보이게 — 기존 알림장에 결제창처럼 끼우는 <b>아동 사진 가림 게이트웨이</b></div>
+  <div class="tag">교사가 확인한 사진만, 동의한 아이만 공개합니다.</div>
+  <div class="tag2">기존 알림장에 연결하는 아동 사진 보호 모듈</div>
   <div class="team"><b>퍼플팀</b><span>프론트엔드·편집기·UX / 백엔드·연동 SDK·인프라·보안</span></div>
   <div class="flow">
-    <div class="step"><i>제휴사 알림장</i><b>세션 발급 · 화면 호출</b><span>제휴사 서버가 API 키로 세션을 만들고 교사 브라우저를 사진지킴이 화면으로 보냅니다</span></div>
-    <div class="step"><i>교사 브라우저</i><b>탐지 · 가림 · 검수</b><span>얼굴 자동 탐지 → 기본 가림 → 놓친 얼굴·명찰·현수막 직접 가림. 원본은 기기 밖으로 나가지 않습니다</span></div>
-    <div class="step"><i>사진지킴이 서버</i><b>규칙 재검증 · 정규화</b><span>동의 스냅샷으로 노출 규칙을 다시 검사하고 메타데이터 제거·재인코딩 뒤 비가시 표식을 넣습니다</span></div>
-    <div class="step"><i>제휴사 콜백</i><b>서명 전달 · 저장 확인</b><span>HMAC 서명·사진 해시·고정 전달 ID로 제휴사 저장을 확인한 뒤 알림장으로 복귀합니다</span></div>
+    <div class="step"><i>1</i><div><b>세션 발급</b><span>제휴사 알림장이 API 키로 세션을 열고 화면을 띄웁니다</span></div></div>
+    <div class="step"><i>2</i><div><b>교사 검수 · 가림</b><span>브라우저에서 얼굴을 찾아 가리고 직접 보완합니다</span></div></div>
+    <div class="step"><i>3</i><div><b>서버 재검증</b><span>동의 규칙 재검사 · 재인코딩 · 비가시 표식 삽입</span></div></div>
+    <div class="step"><i>4</i><div><b>서명 전달 · 저장 확인</b><span>HMAC 서명 콜백으로 제휴사 저장을 확인하고 복귀</span></div></div>
   </div>
 </section>
 <div class="body"><div class="fit">
@@ -180,12 +218,12 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
   <div>
     <h2>보안약점을 설계로 막았습니다</h2>
     <div class="sec">
-      <div class="card"><h3><em>인증</em>라우트 전수 강제</h3><p>모든 라우트가 제휴사 Bearer 키 또는 세션 토큰 중 정확히 하나를 선언해야 기동됩니다. 인증 빠진 API가 생길 수 없습니다.</p></div>
-      <div class="card"><h3><em>상태</em>조건부 전이 원장</h3><p>세션 상태는 PostgreSQL 조건부 UPDATE로만 바뀝니다. 동시 완료·취소·만료가 겹쳐도 한 요청만 진행합니다.</p></div>
-      <div class="card"><h3><em>입력</em>서버 재검증</h3><p>허용 모드·아동 목록·중복 ID·단체 동의·개별 1명·검수 확인값을 서버가 다시 검사합니다. 브라우저 조작으로 미동의 아이를 노출할 수 없습니다.</p></div>
-      <div class="card"><h3><em>격리</em>이미지 처리 분리</h3><p>디코딩·정규화는 비밀을 지운 별도 프로세스에서 10초·1 GiB 제한으로 실행하고, 결과는 고정 형식 바이트로만 받습니다.</p></div>
-      <div class="card"><h3><em>외부</em>SSRF 없는 콜백</h3><p>운영 콜백은 HTTPS·공인 IP만. 접속 시점에 DNS를 다시 검사해 그 IP로 연결하고 리다이렉트는 따르지 않습니다.</p></div>
-      <div class="card"><h3><em>비밀</em>최소 권한</h3><p>API 키·토큰은 HMAC 해시로, 웹훅 비밀은 AES-GCM으로 저장. DB 역할을 조회·운영·관리자로 나누고 비밀은 Vault에서만 읽습니다.</p></div>
+      <div class="card"><h3><em>인증</em>인증 누락 방지</h3><p>모든 라우트가 제휴사 키 또는 세션 토큰 중 하나를 선언해야 기동됩니다. 기동 시 검사로 인증 없는 API가 추가되는 것을 막습니다.</p></div>
+      <div class="card"><h3><em>상태</em>동시 요청의 중복 처리 방지</h3><p>세션 상태는 PostgreSQL 조건부 UPDATE로만 바뀝니다. 완료·취소·만료가 동시에 와도 한 요청만 진행됩니다.</p></div>
+      <div class="card"><h3><em>입력</em>동의·공개 조건 서버 재검증</h3><p>허용 모드·아동 목록·단체 동의·개별 1명·검수 확인값을 서버가 동의 스냅샷으로 다시 검사합니다.</p></div>
+      <div class="card"><h3><em>격리</em>이미지 처리 격리</h3><p>디코딩·정규화는 비밀을 지운 별도 프로세스에서 10초·1 GiB 제한으로 실행하고, 결과는 고정 형식 바이트로만 받습니다.</p></div>
+      <div class="card"><h3><em>외부</em>콜백 SSRF 방어</h3><p>운영 콜백은 HTTPS·공인 IP만 허용합니다. 접속 시점에 DNS를 다시 검사해 그 IP로 연결하고 리다이렉트는 따르지 않습니다.</p></div>
+      <div class="card"><h3><em>비밀</em>비밀 최소 권한</h3><p>키·토큰은 HMAC 해시, 웹훅 비밀은 AES-GCM으로 저장합니다. DB 역할을 조회·운영·관리자로 나누고 비밀은 Vault에서만 읽습니다.</p></div>
     </div>
   </div>
 
@@ -199,10 +237,10 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
       <div class="stats">
         <div><b>126</b><span>통합 시험 전부 통과 (DB·Redis·콜백 포함)</span></div>
         <div><b>6종</b><span>푸시마다 ruff·bandit·semgrep·pip-audit·gitleaks·SBOM</span></div>
-        <div><b>100/100</b><span>비가시 표식 식별, 7가지 변형 조건 (오탐 0)</span></div>
-        <div><b>41.8 dB</b><span>표식 삽입 후 PSNR — 보이는 화질 변화 없음</span></div>
+        <div><b>100/100</b><span>비가시 표식 식별, 7개 조건 각각 (무표식 100개 오탐 0)</span></div>
+        <div><b>41.8 dB</b><span>표식 삽입 후 PSNR (평균, 최소 39.3)</span></div>
         <div><b>2건 조치</b><span>외부 보안점검 확정 항목 전부 반영</span></div>
-        <div><b>0 저장</b><span>사진·아동 이름은 서버에 남기지 않음</span></div>
+        <div><b>0장</b><span>사진지킴이 서버에 저장되는 사진 (원장만 기록)</span></div>
       </div>
     </div>
   </div>
@@ -210,25 +248,19 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
     <h2>인프라·운영에서 막은 것</h2>
     <div class="infra">
       <div class="card"><h3>비인가 접근 차단</h3><ul>
-        <li><b>노출면</b> 서버 4대 모두 private 서브넷. 공개 진입점은 로드밸런서 443뿐이고 Cloudflare 대역만 받습니다(NSG)</li>
-        <li><b>계층 분리</b> NSG로 LB→앱 8080, 앱→DB·Redis, DB 복제 포트만 허용. 그 외 통신은 없습니다</li>
-        <li><b>운영자</b> 공인 IP 없는 노드에 OCI Bastion 세션으로만 접속 — 허용 IP 목록·시간 제한·키 인증</li>
-        <li><b>IAM</b> 역할별 동적 그룹 3개. 정책은 자기 Secret 1개 읽기, standby는 LB 조작만. Instance Principal이라 노드에 자격증명 파일이 없습니다</li>
-        <li><b>최소 권한</b> DB 역할 svc_api·svc_cli·관리자 분리, 배포 계정은 sudoers 허용 명령만, 컨테이너는 비루트·cap_drop ALL·읽기 전용·IMDS 차단</li>
+        <li><b>노출면 최소화</b> 서버 4대 모두 private 서브넷. 진입은 로드밸런서 443뿐이며 Cloudflare 대역만 받습니다</li>
+        <li><b>운영자 접근</b> 공인 IP 없는 노드에 OCI Bastion 세션으로만 접속 — 허용 IP·시간 제한·키 인증</li>
+        <li><b>최소 권한</b> IAM 동적 그룹별 정책, DB 역할 분리(조회·운영·관리자), 컨테이너 비루트·읽기 전용·IMDS 차단</li>
       </ul></div>
       <div class="card"><h3>CI/CD 정적 분석·공급망</h3><ul>
-        <li><b>푸시마다</b> pytest 126 → ruff(보안 규칙 S·B) → bandit → semgrep(python·OWASP Top 10·secrets) → pip-audit → gitleaks → CycloneDX SBOM 생성·일치 검사</li>
-        <li><b>프론트</b> oxlint → vitest → npm audit(high 이상 실패) → gitleaks → SBOM 일치 → 빌드</li>
-        <li><b>의존성</b> requirements.lock 해시 고정 설치, 새 패키지는 버전 고정과 라이선스 확인 뒤 SBOM 재생성</li>
-        <li><b>배포</b> 사람이 누르는 Run workflow만. VCN 안 self-hosted 러너가 ARM64 이미지를 빌드해 LB drain → 교체 → 헬스 확인 순으로 롤링</li>
-        <li><b>외부 점검</b> 보안점검 도구 결과(확정 2건·확인 필요 4건)를 리뷰로그로 추적해 제출 범위 항목 전부 조치</li>
+        <li><b>푸시마다</b> 자동 시험 → 정적 분석(보안 규칙) → 의존성 취약점·비밀 유출 검사 → SBOM 생성·일치 확인</li>
+        <li><b>의존성 고정</b> 잠금 파일 해시로 설치하고, 새 패키지는 버전 고정·라이선스 확인 뒤 SBOM 재생성</li>
+        <li><b>승인 배포</b> 사람이 실행하는 워크플로만. VCN 안 러너가 이미지를 빌드해 LB 분리 → 교체 → 헬스 확인 순으로 교체</li>
       </ul></div>
       <div class="card"><h3>Cloudflare 경계 방어</h3><ul>
-        <li><b>오리진 은닉</b> DNS 프록시로 서버 IP를 숨기고, LB는 Cloudflare IP 대역만 수용해 우회 접속을 차단</li>
-        <li><b>전송 보호</b> TLS Full(strict)+Origin CA 인증서, 최소 TLS 1.2, Always HTTPS, HSTS 1년</li>
-        <li><b>WAF 규칙</b> 세션 생성 API(/api/v1/sessions*)는 등록된 제휴사 서버 IP만 허용 — 앱의 IP 허용목록과 이중 통제</li>
-        <li><b>남용 방지</b> 완료 요청 IP당 10회/10초 레이트리밋, Bot Fight Mode로 자동화 트래픽 차단, /api 응답은 캐시 우회</li>
-        <li><b>축소</b> Email Obfuscation·AI Labyrinth 등 쓰지 않는 기능 해제, 미사용 DNS 레코드 삭제, 검색엔진 색인 금지</li>
+        <li><b>오리진 은닉</b> DNS 프록시로 서버 IP를 숨기고, 로드밸런서는 Cloudflare IP 대역만 수용</li>
+        <li><b>전송 보호</b> TLS Full(strict)·Origin CA 인증서, 최소 TLS 1.2, HSTS</li>
+        <li><b>남용 방지</b> 세션 생성 API는 등록된 제휴사 IP만(WAF), 완료 요청 레이트리밋, Bot Fight Mode</li>
       </ul></div>
     </div>
   </div>

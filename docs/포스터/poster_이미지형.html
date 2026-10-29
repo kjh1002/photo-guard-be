@@ -6,19 +6,20 @@
 * { box-sizing: border-box; }
 html, body { margin:0; width:2953px; height:3543px; background:#fff; font-family: Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color:var(--ink); letter-spacing:-0.01em; word-break: keep-all; }
 .poster { position:relative; width:2953px; height:3543px; overflow:hidden; display:flex; flex-direction:column; }
-.hero { background: linear-gradient(135deg, #2a1f73 0%, #4b3bc9 55%, #7c5cf6 100%); color:#fff; padding:80px 150px 76px; position:relative; }
-.hero .kicker { font-size:40px; font-weight:600; opacity:.85; letter-spacing:.02em; }
-.hero h1 { font-size:150px; font-weight:800; margin:18px 0 14px; line-height:1.05; display:flex; align-items:center; gap:40px; }
-.hero h1 img { width:150px; height:150px; filter: brightness(0) invert(1); }
-.hero .tag { font-size:52px; font-weight:500; line-height:1.35; opacity:.95; max-width:2400px; }
-.hero .team { position:absolute; right:150px; top:120px; text-align:right; }
-.hero .team b { display:block; font-size:72px; font-weight:800; }
-.hero .team span { font-size:36px; opacity:.85; }
-.hero .flow { margin-top:48px; display:grid; grid-template-columns: repeat(4, 1fr); gap:28px; }
-.hero .step { background:rgba(255,255,255,.14); border:2px solid rgba(255,255,255,.35); border-radius:12px; padding:30px 36px; }
-.hero .step i { display:inline-block; font-style:normal; font-weight:700; font-size:26px; letter-spacing:.04em; color:#fff; background:rgba(255,255,255,.22); border-radius:6px; padding:6px 14px; margin-bottom:14px; }
-.hero .step b { display:block; font-size:42px; font-weight:700; margin-bottom:8px; }
-.hero .step span { font-size:30px; line-height:1.42; opacity:.92; }
+.hero { background: linear-gradient(135deg, #2a1f73 0%, #4b3bc9 55%, #7c5cf6 100%); color:#fff; padding:54px 150px 46px; position:relative; }
+.hero .kicker { font-size:34px; font-weight:600; opacity:.85; letter-spacing:.02em; }
+.hero h1 { font-size:124px; font-weight:800; margin:10px 0 10px; line-height:1.05; display:flex; align-items:center; gap:32px; }
+.hero h1 img { width:124px; height:124px; filter: brightness(0) invert(1); }
+.hero .tag { font-size:50px; font-weight:700; line-height:1.3; }
+.hero .tag2 { font-size:38px; font-weight:500; opacity:.9; margin-top:4px; }
+.hero .team { position:absolute; right:150px; top:70px; text-align:right; }
+.hero .team b { display:block; font-size:62px; font-weight:800; }
+.hero .team span { font-size:30px; opacity:.85; }
+.hero .flow { margin-top:30px; display:grid; grid-template-columns: repeat(4, 1fr); gap:22px; }
+.hero .step { background:rgba(255,255,255,.14); border:2px solid rgba(255,255,255,.35); border-radius:12px; padding:18px 26px; display:flex; align-items:center; gap:18px; }
+.hero .step i { flex:none; font-style:normal; font-weight:800; font-size:30px; color:#fff; background:rgba(255,255,255,.22); border-radius:50%; width:56px; height:56px; display:flex; align-items:center; justify-content:center; }
+.hero .step b { display:block; font-size:36px; font-weight:700; margin-bottom:2px; }
+.hero .step span { font-size:27px; line-height:1.35; opacity:.92; display:block; }
 .body { flex:1; min-height:0; background:var(--bg); }
 .fit { padding:60px 160px 70px; display:flex; flex-direction:column; gap:44px; }
 h2 { font-size:60px; font-weight:800; margin:0 0 24px; display:flex; align-items:center; gap:20px; }
@@ -119,6 +120,42 @@ h2::before { content:""; width:18px; height:64px; border-radius:4px; background:
 .screens-text { display:grid; grid-template-columns: repeat(3, 1fr); gap:34px; }
 .screens-text .card h3 { font-size:42px; }
 .screens-text .card p { font-size:31px; color:#2f3150; }
+
+.variant-이미지형 .card p, .variant-이미지형 .card li { font-size:38px; line-height:1.45; }
+.variant-이미지형 .card h3 { font-size:48px; }
+.variant-이미지형 .card li + li { margin-top:10px; }
+.variant-이미지형 .card ul { padding-left:40px; }
+.variant-이미지형 .flow3 { display:grid; grid-template-columns: 1fr 64px 1fr 64px 1fr; gap:0 10px; align-items:start; }
+.variant-이미지형 .flow3 .arr { font-size:110px; font-weight:800; color:var(--accent); display:flex; align-items:center; justify-content:center; height:760px; margin-top:84px; }
+.variant-이미지형 .shot { display:flex; flex-direction:column; }
+.variant-이미지형 .shot .t { font-size:46px; font-weight:800; color:var(--purple); padding:22px 32px; border-bottom:2px solid var(--line); background:var(--soft); }
+.variant-이미지형 .shot .view { position:relative; aspect-ratio: 16/10; overflow:hidden; background:#f3f3fa; }
+.variant-이미지형 .shot .view img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center; aspect-ratio:auto; }
+.variant-이미지형 .shot .view img.right { object-position:right center; }
+.variant-이미지형 .shot .hl { position:absolute; border:7px solid #ff6a3d; border-radius:12px; box-shadow:0 0 0 4px rgba(255,255,255,.85); }
+.variant-이미지형 .shot .tip { position:absolute; background:#ff6a3d; color:#fff; font-size:28px; font-weight:700; padding:8px 18px; border-radius:8px; white-space:nowrap; }
+.variant-이미지형 .shot figcaption { padding:22px 32px 26px; font-size:36px; line-height:1.42; }
+.variant-이미지형 .sec { gap:22px; }
+.variant-이미지형 .sec .card { padding:26px 34px; }
+.variant-이미지형 .sec .card h3 { font-size:42px; margin-bottom:10px; gap:14px; }
+.variant-이미지형 .sec .card h3 em { font-size:26px; padding:5px 14px; }
+.variant-이미지형 .sec .card p { font-size:35px; line-height:1.42; }
+.variant-이미지형 .arch-row { grid-template-columns: 1.45fr 1fr; gap:28px; }
+.variant-이미지형 .arch-img { padding:14px; }
+.variant-이미지형 .arch-img svg { display:block; width:100%; height:auto; border:2px solid var(--line); border-radius:10px; background:#fff; }
+.variant-이미지형 .scope li { font-size:35px; }
+.variant-이미지형 .scope li b { color:var(--purple); }
+.variant-이미지형 .stats { grid-template-columns: 1fr 1fr; gap:18px; }
+.variant-이미지형 .stats div { padding:24px 26px; }
+.variant-이미지형 .stats div.key { border-color:var(--accent); background:var(--soft); }
+.variant-이미지형 .stats b { font-size:62px; }
+.variant-이미지형 .stats span { font-size:30px; margin-top:6px; }
+.variant-이미지형 h2.mt { margin-top:26px; }
+.variant-이미지형 .infra { gap:24px; }
+.variant-이미지형 .infra .card { padding:28px 34px; }
+.variant-이미지형 .infra .card h3 { font-size:44px; margin-bottom:12px; }
+.variant-이미지형 .infra .card li { font-size:35px; line-height:1.42; }
+.variant-이미지형 .infra .card li + li { margin-top:10px; }
 </style>
 <script>
 function fitOnce() {
@@ -139,66 +176,225 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
 <section class="hero">
   <div class="kicker">2026 소프트웨어 개발보안 경진대회 · 트랙 A 자유주제</div>
   <h1><img src="../../../photo-guard-fe/public/favicon.svg" alt="">우리반 사진 지킴이</h1>
-  <div class="tag">선생님이 검수한 사진만, 동의한 아이만 보이게 — 기존 알림장에 결제창처럼 끼우는 <b>아동 사진 가림 게이트웨이</b></div>
+  <div class="tag">교사가 확인한 사진만, 동의한 아이만 공개합니다.</div>
+  <div class="tag2">기존 알림장에 연결하는 아동 사진 보호 모듈</div>
   <div class="team"><b>퍼플팀</b><span>프론트엔드·편집기·UX / 백엔드·연동 SDK·인프라·보안</span></div>
   <div class="flow">
-    <div class="step"><i>제휴사 알림장</i><b>세션 발급 · 화면 호출</b><span>제휴사 서버가 API 키로 세션을 만들고 교사 브라우저를 사진지킴이 화면으로 보냅니다</span></div>
-    <div class="step"><i>교사 브라우저</i><b>탐지 · 가림 · 검수</b><span>얼굴 자동 탐지 → 기본 가림 → 놓친 얼굴·명찰·현수막 직접 가림. 원본은 기기 밖으로 나가지 않습니다</span></div>
-    <div class="step"><i>사진지킴이 서버</i><b>규칙 재검증 · 정규화</b><span>동의 스냅샷으로 노출 규칙을 다시 검사하고 메타데이터 제거·재인코딩 뒤 비가시 표식을 넣습니다</span></div>
-    <div class="step"><i>제휴사 콜백</i><b>서명 전달 · 저장 확인</b><span>HMAC 서명·사진 해시·고정 전달 ID로 제휴사 저장을 확인한 뒤 알림장으로 복귀합니다</span></div>
+    <div class="step"><i>1</i><div><b>세션 발급</b><span>제휴사 알림장이 API 키로 세션을 열고 화면을 띄웁니다</span></div></div>
+    <div class="step"><i>2</i><div><b>교사 검수 · 가림</b><span>브라우저에서 얼굴을 찾아 가리고 직접 보완합니다</span></div></div>
+    <div class="step"><i>3</i><div><b>서버 재검증</b><span>동의 규칙 재검사 · 재인코딩 · 비가시 표식 삽입</span></div></div>
+    <div class="step"><i>4</i><div><b>서명 전달 · 저장 확인</b><span>HMAC 서명 콜백으로 제휴사 저장을 확인하고 복귀</span></div></div>
   </div>
 </section>
 <div class="body"><div class="fit">
-  <div class="card problem problem-wide">
-    <div><h3>왜 필요한가</h3>
-      <p>학급 단체 사진 한 장에는 여러 아이의 얼굴, 명찰, 반 이름, 현수막이 함께 담깁니다. 동의하지 않은 아이를 가리고 배경까지 검수하는 일이 교사의 수작업으로 남아 있고, 한 번 공개된 사진은 회수할 수 없습니다.</p></div>
-    <div class="big">
-      <div><b>86.1%</b><span>자녀 사진을 SNS에 올린 경험이 있는 부모 (세이브더칠드런, 2021)</span></div>
-      <div><b>196건</b><span>학교 딥페이크 피해 신고, 2024년 1~8월 (교육부)</span></div>
-      <div><b>0장</b><span>우리 서버에 저장되는 사진 — 원본도, 결과물도 남기지 않는 설계</span></div>
-    </div>
-  </div>
 
   <div>
     <h2>실제 화면</h2>
-    <div class="shots">
-      <figure class="shot"><img src="../기획/img/round2/03-auto-mask.jpg" alt=""><figcaption><b>가리기 확인</b>브라우저 안 MediaPipe BlazeFace로 얼굴을 찾아 전부 가린 상태에서 시작합니다. 자동으로 처리한 것(얼굴 가림, 위치·촬영 정보 제거)과 선생님이 확인할 것(놓친 얼굴, 명찰, 배경 글자)을 나눠 안내하고, 드래그로 직접 가릴 수 있습니다.</figcaption></figure>
-      <figure class="shot"><img src="../기획/img/round2/05-group-children.jpg" alt=""><figcaption><b>보여줄 아이 고르기</b>얼굴 번호마다 아이를 연결하면 그 가족의 동의 상태가 바로 표시됩니다. 단체 사진은 동의한 아이만 켤 수 있고, 개별 사진은 한 아이만 골라 그 가족에게만 보냅니다. 얼굴 인식으로 신원을 판정하지 않습니다.</figcaption></figure>
-      <figure class="shot"><img src="../기획/img/round2/06-review.jpg" alt=""><figcaption><b>올리기 전 확인</b>가림이 실제로 반영된 사진과 공개할 아이 목록을 다시 보여 줍니다. 올리면 남는 것(가린 사진·아이 목록·확인 기록)과 남지 않는 것(원본·얼굴 위치)을 함께 알리고, 전체 확인을 마쳐야 보낼 수 있습니다.</figcaption></figure>
+    <div class="flow3">
+      <figure class="shot card" style="padding:0"><div class="t">① 전체 얼굴 기본 가림</div>
+        <div class="view"><img src="../기획/img/round2/03-auto-mask.jpg" alt="">
+          <span class="hl" style="left:62.6%;top:1.2%;width:36.2%;height:17.5%"></span><span class="tip" style="right:1.6%;top:20%">자동 가림 12개 · 위치·촬영 정보 삭제</span></div>
+        <figcaption>탐지된 얼굴은 모두 가린 상태로 시작합니다. 놓친 얼굴·명찰·배경은 교사가 직접 가립니다.</figcaption></figure>
+      <div class="arr">›</div>
+      <figure class="shot card" style="padding:0"><div class="t">② 동의한 아이 선택</div>
+        <div class="view"><img src="../기획/img/round2/05-group-children.jpg" alt="">
+          <span class="hl" style="left:65.2%;top:26%;width:32.8%;height:16%"></span><span class="tip" style="right:1.6%;top:43.5%">가족이 동의한 아이만 켜집니다</span></div>
+        <figcaption>얼굴마다 아이를 연결하면 가족의 동의 상태가 보이고, 동의한 아이만 켤 수 있습니다.</figcaption></figure>
+      <div class="arr">›</div>
+      <figure class="shot card" style="padding:0"><div class="t">③ 최종 확인 후 전달</div>
+        <div class="view"><img class="right" src="../기획/img/round2/06-review.jpg" alt="">
+          <span class="hl" style="left:49.8%;top:35%;width:48.2%;height:30.5%"></span><span class="tip" style="right:1.6%;top:67%">공유되는 정보 · 지켜지는 정보 안내</span></div>
+        <figcaption>가림이 반영된 사진과 공개 목록, 남는 정보·남지 않는 정보를 확인한 뒤 전달합니다.</figcaption></figure>
     </div>
   </div>
 
   <div>
     <h2>보안약점을 설계로 막았습니다</h2>
     <div class="sec">
-      <div class="card"><h3><em>인증</em>라우트 전수 강제</h3><p>모든 라우트가 제휴사 Bearer 키 또는 세션 토큰 중 정확히 하나를 선언해야 기동됩니다. 인증 빠진 API가 생길 수 없습니다.</p></div>
-      <div class="card"><h3><em>상태</em>조건부 전이 원장</h3><p>세션 상태는 PostgreSQL 조건부 UPDATE로만 바뀝니다. 동시 완료·취소·만료가 겹쳐도 한 요청만 진행합니다.</p></div>
-      <div class="card"><h3><em>입력</em>서버 재검증</h3><p>허용 모드·아동 목록·중복 ID·단체 동의·개별 1명·검수 확인값을 서버가 다시 검사합니다. 브라우저 조작으로 미동의 아이를 노출할 수 없습니다.</p></div>
-      <div class="card"><h3><em>격리</em>이미지 처리 분리</h3><p>디코딩·정규화는 비밀을 지운 별도 프로세스에서 10초·1 GiB 제한으로 실행하고, 결과는 고정 형식 바이트로만 받습니다.</p></div>
-      <div class="card"><h3><em>외부</em>SSRF 없는 콜백</h3><p>운영 콜백은 HTTPS·공인 IP만. 접속 시점에 DNS를 다시 검사해 그 IP로 연결하고 리다이렉트는 따르지 않습니다.</p></div>
-      <div class="card"><h3><em>비밀</em>최소 권한</h3><p>API 키·토큰은 HMAC 해시로, 웹훅 비밀은 AES-GCM으로 저장. DB 역할을 조회·운영·관리자로 나누고 비밀은 Vault에서만 읽습니다.</p></div>
+      <div class="card"><h3><em>인증</em>인증 누락 방지</h3><p>모든 라우트가 제휴사 키 또는 세션 토큰 중 하나를 선언해야 기동됩니다. 기동 시 검사로 인증 없는 API가 추가되는 것을 막습니다.</p></div>
+      <div class="card"><h3><em>상태</em>동시 요청의 중복 처리 방지</h3><p>세션 상태는 PostgreSQL 조건부 UPDATE로만 바뀝니다. 완료·취소·만료가 동시에 와도 한 요청만 진행됩니다.</p></div>
+      <div class="card"><h3><em>입력</em>동의·공개 조건 서버 재검증</h3><p>허용 모드·아동 목록·단체 동의·개별 1명·검수 확인값을 서버가 동의 스냅샷으로 다시 검사합니다.</p></div>
+      <div class="card"><h3><em>격리</em>이미지 처리 격리</h3><p>디코딩·정규화는 비밀을 지운 별도 프로세스에서 10초·1 GiB 제한으로 실행하고, 결과는 고정 형식 바이트로만 받습니다.</p></div>
+      <div class="card"><h3><em>외부</em>콜백 SSRF 방어</h3><p>운영 콜백은 HTTPS·공인 IP만 허용합니다. 접속 시점에 DNS를 다시 검사해 그 IP로 연결하고 리다이렉트는 따르지 않습니다.</p></div>
+      <div class="card"><h3><em>비밀</em>비밀 최소 권한</h3><p>키·토큰은 HMAC 해시, 웹훅 비밀은 AES-GCM으로 저장합니다. DB 역할을 조회·운영·관리자로 나누고 비밀은 Vault에서만 읽습니다.</p></div>
     </div>
   </div>
 
   <div class="bottom arch-row">
-    <div><h2>운영 구성</h2><div class="card arch-img"><img src="../구성도/포스터_운영구성.png" alt=""></div></div>
+    <div><h2>운영 구성</h2><div class="card arch-img"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1140" font-family="Pretendard, Nanum Gothic, Noto Sans KR, Apple SD Gothic Neo, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z" fill="context-stroke"/></marker></defs>
+<rect width="2400" height="1140" fill="#fff"/>
+<rect x="40" y="60" width="520" height="900" rx="18" fill="#f4f8f6" stroke="#1B6B5F" stroke-width="3"/>
+<rect x="60" y="39" width="285" height="42" rx="6" fill="#1B6B5F"/>
+<text x="72" y="68" font-size="26" fill="#fff" font-weight="700">클라이언트 · 제휴사</text>
+<rect x="64" y="110" width="472" height="300" rx="18" fill="#eaf5f1" stroke="#1B6B5F" stroke-width="3" stroke-dasharray="10 8"/>
+<rect x="84" y="89" width="357" height="42" rx="6" fill="#1B6B5F"/>
+<text x="96" y="118" font-size="22" fill="#fff" font-weight="700">선생님 기기 (원본은 여기까지)</text>
+<rect x="84" y="150" width="432" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="84" y="150" width="8" height="110" rx="4" fill="#1B6B5F"/>
+<circle cx="138.0" cy="193.48" r="11.52" fill="none" stroke="#1B6B5F" stroke-width="4.48"/><path d="M114.96000000000001 231.88 a23.04 23.04 0 0 1 46.08 0" fill="none" stroke="#1B6B5F" stroke-width="4.48" stroke-linecap="round"/>
+<text x="186" y="215.5" font-size="30" fill="#1a2422" font-weight="700">교사 브라우저</text>
+<rect x="84" y="280" width="432" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="84" y="280" width="8" height="110" rx="4" fill="#1B6B5F"/>
+<path d="M106 317.08 V303.0 H120.08" fill="none" stroke="#1B6B5F" stroke-width="4.48" stroke-linecap="round"/>
+<path d="M170 317.08 V303.0 H155.92" fill="none" stroke="#1B6B5F" stroke-width="4.48" stroke-linecap="round"/>
+<path d="M106 352.92 V367.0 H120.08" fill="none" stroke="#1B6B5F" stroke-width="4.48" stroke-linecap="round"/>
+<path d="M170 352.92 V367.0 H155.92" fill="none" stroke="#1B6B5F" stroke-width="4.48" stroke-linecap="round"/>
+<circle cx="138.0" cy="335.0" r="12.8" fill="none" stroke="#1B6B5F" stroke-width="4.48"/><circle cx="133.52" cy="332.44" r="1.6" fill="#1B6B5F"/><circle cx="142.48" cy="332.44" r="1.6" fill="#1B6B5F"/>
+<text x="186" y="331.5" font-size="30" fill="#1a2422" font-weight="700">얼굴 탐지 · 가림 · 검수</text>
+<text x="186" y="369.5" font-size="20" fill="#5c6a66">브라우저 안 처리</text>
+<rect x="64" y="470" width="472" height="300" rx="18" fill="#eef0f8" stroke="#5b6b9e" stroke-width="3"/>
+<rect x="84" y="449" width="234" height="42" rx="6" fill="#5b6b9e"/>
+<text x="96" y="478" font-size="22" fill="#fff" font-weight="700">제휴사 알림장 서버</text>
+<rect x="84" y="510" width="432" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="84" y="510" width="8" height="110" rx="4" fill="#5b6b9e"/>
+<rect x="111.12" y="543.24" width="53.76" height="35.84" rx="3.84" fill="none" stroke="#5b6b9e" stroke-width="4.48"/><path d="M128.4 589.32 H147.6 M138.0 579.08 V589.32" stroke="#5b6b9e" stroke-width="4.48" stroke-linecap="round"/>
+<text x="186" y="561.5" font-size="30" fill="#1a2422" font-weight="700">세션 발급</text>
+<text x="186" y="599.5" font-size="20" fill="#5c6a66">API 키 · 등록 IP</text>
+<rect x="84" y="640" width="432" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="84" y="640" width="8" height="110" rx="4" fill="#5b6b9e"/>
+<rect x="111.12" y="673.24" width="53.76" height="35.84" rx="3.84" fill="none" stroke="#5b6b9e" stroke-width="4.48"/><path d="M128.4 719.32 H147.6 M138.0 709.08 V719.32" stroke="#5b6b9e" stroke-width="4.48" stroke-linecap="round"/>
+<text x="186" y="691.5" font-size="30" fill="#1a2422" font-weight="700">콜백 수신 · 저장</text>
+<text x="186" y="729.5" font-size="20" fill="#5c6a66">HMAC 서명 검증</text>
+<rect x="84" y="820" width="432" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="84" y="820" width="8" height="110" rx="4" fill="#DD344C"/>
+<rect x="114.96000000000001" y="854.52" width="46.08" height="32.0" rx="3.2" fill="none" stroke="#DD344C" stroke-width="4.48"/><path d="M108.56 894.2 H167.44" stroke="#DD344C" stroke-width="5.12" stroke-linecap="round"/>
+<text x="186" y="871.5" font-size="30" fill="#1a2422" font-weight="700">운영자</text>
+<text x="186" y="909.5" font-size="20" fill="#5c6a66">Bastion 경유만</text>
+<rect x="640" y="60" width="440" height="900" rx="18" fill="#fff6ee" stroke="#F38020" stroke-width="3"/>
+<rect x="660" y="39" width="191" height="42" rx="6" fill="#F38020"/>
+<text x="672" y="68" font-size="26" fill="#fff" font-weight="700">Cloudflare</text>
+<rect x="664" y="110" width="392" height="118" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="664" y="110" width="8" height="118" rx="4" fill="#F38020"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjRjM4MDIwIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+Q2xvdWRmbGFyZTwvdGl0bGU+PHBhdGggZD0iTTE2LjUwODggMTYuODQ0N2MuMTQ3NS0uNTA2OC4wOTA4LS45NzA3LS4xNTUzLTEuMzE1NC0uMjI0Ni0uMzE2NC0uNjA0NS0uNDk5LTEuMDYxNS0uNTIwNWwtOC42NTkyLS4xMTIzYS4xNTU5LjE1NTkgMCAwIDEtLjEzMzMtLjA3MTNjLS4wMjgzLS4wNDItLjAzNTEtLjA5ODYtLjAyMS0uMTU1My4wMjc4LS4wODQuMTEyMy0uMTQ4NC4yMDM2LS4xNTYybDguNzM1OS0uMTEyM2MxLjAzNTEtLjA0ODkgMi4xNjAxLS44ODY4IDIuNTUzNy0xLjkxMzZsLjQ5OS0xLjMwMTNjLjAyMTUtLjA1NjEuMDI5My0uMTEyOC4wMTQ3LS4xNjgtLjU2MjUtMi41NDYzLTIuODM1LTQuNDQ1My01LjU0OTktNC40NDUzLTIuNTAzOSAwLTQuNjI4NCAxLjYxNzctNS4zODc2IDMuODYxNC0uNDkyNy0uMzY1OC0xLjExODctLjU2MjUtMS43OTQtLjQ5OS0xLjIwMjYuMTE5LTIuMTY2NSAxLjA4My0yLjI4NjEgMi4yODU2LS4wMjgzLjMxLS4wMDY5LjYxMjguMDYzNS44OTRDMS41NjgzIDEzLjE3MSAwIDE0Ljc3NTQgMCAxNi43NTJjMCAuMTc0OC4wMTQyLjM1MTUuMDM1Mi41MjczLjAxNDEuMDgzLjA4NDQuMTQ3NS4xNjg5LjE0NzVoMTUuOTgxNGMuMDkwOSAwIC4xNzU4LS4wNjQ1LjIwMzItLjE1NTNsLjEyLS40MjY4em0yLjc1NjgtNS41NjM0Yy0uMDc3MSAwLS4xNjExIDAtLjIzODMuMDExMi0uMDU2NiAwLS4xMDU0LjA0MTUtLjEyNy4wOTc2bC0uMzM3OCAxLjE3NDRjLS4xNDc1LjUwNjgtLjA5MTguOTcwNy4xNTQzIDEuMzE2NC4yMjU2LjMxNjQuNjA1NS40OTggMS4wNjI1LjUxOTVsMS44NDM3LjExMzNjLjA1NTcgMCAuMTA1NS4wMjYzLjEzMjkuMDcwMy4wMjgzLjA0My4wMzUxLjEwNzQuMDIxNC4xNTYyLS4wMjgzLjA4NC0uMTEzMi4xNDg1LS4yMDQuMTU1M2wtMS45MjEuMTEyM2MtMS4wNDEuMDQ4OC0yLjE1ODIuODg2Ny0yLjU1MjcgMS45MTRsLS4xNDA2LjM1ODVjLS4wMjgzLjA3MTMuMDIxNS4xNDE2LjA5ODYuMTQxNmg2LjU5NzdjLjA3NzEgMCAuMTQ3NC0uMDQ4OS4xNjktLjEyNi4xMTIyLS40MDgyLjE3NTctLjgzNy4xNzU3LTEuMjgwMyAwLTIuNjAyNS0yLjEyNS00LjcyNy00LjczNDQtNC43MjciLz48L3N2Zz4=" x="686" y="137.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="766" y="179.5" font-size="30" fill="#1a2422" font-weight="700">DNS Proxy</text>
+<rect x="664" y="252" width="392" height="118" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="664" y="252" width="8" height="118" rx="4" fill="#F38020"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjRjM4MDIwIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+Q2xvdWRmbGFyZTwvdGl0bGU+PHBhdGggZD0iTTE2LjUwODggMTYuODQ0N2MuMTQ3NS0uNTA2OC4wOTA4LS45NzA3LS4xNTUzLTEuMzE1NC0uMjI0Ni0uMzE2NC0uNjA0NS0uNDk5LTEuMDYxNS0uNTIwNWwtOC42NTkyLS4xMTIzYS4xNTU5LjE1NTkgMCAwIDEtLjEzMzMtLjA3MTNjLS4wMjgzLS4wNDItLjAzNTEtLjA5ODYtLjAyMS0uMTU1My4wMjc4LS4wODQuMTEyMy0uMTQ4NC4yMDM2LS4xNTYybDguNzM1OS0uMTEyM2MxLjAzNTEtLjA0ODkgMi4xNjAxLS44ODY4IDIuNTUzNy0xLjkxMzZsLjQ5OS0xLjMwMTNjLjAyMTUtLjA1NjEuMDI5My0uMTEyOC4wMTQ3LS4xNjgtLjU2MjUtMi41NDYzLTIuODM1LTQuNDQ1My01LjU0OTktNC40NDUzLTIuNTAzOSAwLTQuNjI4NCAxLjYxNzctNS4zODc2IDMuODYxNC0uNDkyNy0uMzY1OC0xLjExODctLjU2MjUtMS43OTQtLjQ5OS0xLjIwMjYuMTE5LTIuMTY2NSAxLjA4My0yLjI4NjEgMi4yODU2LS4wMjgzLjMxLS4wMDY5LjYxMjguMDYzNS44OTRDMS41NjgzIDEzLjE3MSAwIDE0Ljc3NTQgMCAxNi43NTJjMCAuMTc0OC4wMTQyLjM1MTUuMDM1Mi41MjczLjAxNDEuMDgzLjA4NDQuMTQ3NS4xNjg5LjE0NzVoMTUuOTgxNGMuMDkwOSAwIC4xNzU4LS4wNjQ1LjIwMzItLjE1NTNsLjEyLS40MjY4em0yLjc1NjgtNS41NjM0Yy0uMDc3MSAwLS4xNjExIDAtLjIzODMuMDExMi0uMDU2NiAwLS4xMDU0LjA0MTUtLjEyNy4wOTc2bC0uMzM3OCAxLjE3NDRjLS4xNDc1LjUwNjgtLjA5MTguOTcwNy4xNTQzIDEuMzE2NC4yMjU2LjMxNjQuNjA1NS40OTggMS4wNjI1LjUxOTVsMS44NDM3LjExMzNjLjA1NTcgMCAuMTA1NS4wMjYzLjEzMjkuMDcwMy4wMjgzLjA0My4wMzUxLjEwNzQuMDIxNC4xNTYyLS4wMjgzLjA4NC0uMTEzMi4xNDg1LS4yMDQuMTU1M2wtMS45MjEuMTEyM2MtMS4wNDEuMDQ4OC0yLjE1ODIuODg2Ny0yLjU1MjcgMS45MTRsLS4xNDA2LjM1ODVjLS4wMjgzLjA3MTMuMDIxNS4xNDE2LjA5ODYuMTQxNmg2LjU5NzdjLjA3NzEgMCAuMTQ3NC0uMDQ4OS4xNjktLjEyNi4xMTIyLS40MDgyLjE3NTctLjgzNy4xNzU3LTEuMjgwMyAwLTIuNjAyNS0yLjEyNS00LjcyNy00LjczNDQtNC43MjciLz48L3N2Zz4=" x="686" y="279.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="766" y="321.5" font-size="30" fill="#1a2422" font-weight="700">TLS Full (strict)</text>
+<rect x="664" y="394" width="392" height="118" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="664" y="394" width="8" height="118" rx="4" fill="#F38020"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjRjM4MDIwIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+Q2xvdWRmbGFyZTwvdGl0bGU+PHBhdGggZD0iTTE2LjUwODggMTYuODQ0N2MuMTQ3NS0uNTA2OC4wOTA4LS45NzA3LS4xNTUzLTEuMzE1NC0uMjI0Ni0uMzE2NC0uNjA0NS0uNDk5LTEuMDYxNS0uNTIwNWwtOC42NTkyLS4xMTIzYS4xNTU5LjE1NTkgMCAwIDEtLjEzMzMtLjA3MTNjLS4wMjgzLS4wNDItLjAzNTEtLjA5ODYtLjAyMS0uMTU1My4wMjc4LS4wODQuMTEyMy0uMTQ4NC4yMDM2LS4xNTYybDguNzM1OS0uMTEyM2MxLjAzNTEtLjA0ODkgMi4xNjAxLS44ODY4IDIuNTUzNy0xLjkxMzZsLjQ5OS0xLjMwMTNjLjAyMTUtLjA1NjEuMDI5My0uMTEyOC4wMTQ3LS4xNjgtLjU2MjUtMi41NDYzLTIuODM1LTQuNDQ1My01LjU0OTktNC40NDUzLTIuNTAzOSAwLTQuNjI4NCAxLjYxNzctNS4zODc2IDMuODYxNC0uNDkyNy0uMzY1OC0xLjExODctLjU2MjUtMS43OTQtLjQ5OS0xLjIwMjYuMTE5LTIuMTY2NSAxLjA4My0yLjI4NjEgMi4yODU2LS4wMjgzLjMxLS4wMDY5LjYxMjguMDYzNS44OTRDMS41NjgzIDEzLjE3MSAwIDE0Ljc3NTQgMCAxNi43NTJjMCAuMTc0OC4wMTQyLjM1MTUuMDM1Mi41MjczLjAxNDEuMDgzLjA4NDQuMTQ3NS4xNjg5LjE0NzVoMTUuOTgxNGMuMDkwOSAwIC4xNzU4LS4wNjQ1LjIwMzItLjE1NTNsLjEyLS40MjY4em0yLjc1NjgtNS41NjM0Yy0uMDc3MSAwLS4xNjExIDAtLjIzODMuMDExMi0uMDU2NiAwLS4xMDU0LjA0MTUtLjEyNy4wOTc2bC0uMzM3OCAxLjE3NDRjLS4xNDc1LjUwNjgtLjA5MTguOTcwNy4xNTQzIDEuMzE2NC4yMjU2LjMxNjQuNjA1NS40OTggMS4wNjI1LjUxOTVsMS44NDM3LjExMzNjLjA1NTcgMCAuMTA1NS4wMjYzLjEzMjkuMDcwMy4wMjgzLjA0My4wMzUxLjEwNzQuMDIxNC4xNTYyLS4wMjgzLjA4NC0uMTEzMi4xNDg1LS4yMDQuMTU1M2wtMS45MjEuMTEyM2MtMS4wNDEuMDQ4OC0yLjE1ODIuODg2Ny0yLjU1MjcgMS45MTRsLS4xNDA2LjM1ODVjLS4wMjgzLjA3MTMuMDIxNS4xNDE2LjA5ODYuMTQxNmg2LjU5NzdjLjA3NzEgMCAuMTQ3NC0uMDQ4OS4xNjktLjEyNi4xMTIyLS40MDgyLjE3NTctLjgzNy4xNzU3LTEuMjgwMyAwLTIuNjAyNS0yLjEyNS00LjcyNy00LjczNDQtNC43MjciLz48L3N2Zz4=" x="686" y="421.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="766" y="463.5" font-size="30" fill="#1a2422" font-weight="700">WAF Rules</text>
+<rect x="664" y="536" width="392" height="118" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="664" y="536" width="8" height="118" rx="4" fill="#F38020"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjRjM4MDIwIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+Q2xvdWRmbGFyZTwvdGl0bGU+PHBhdGggZD0iTTE2LjUwODggMTYuODQ0N2MuMTQ3NS0uNTA2OC4wOTA4LS45NzA3LS4xNTUzLTEuMzE1NC0uMjI0Ni0uMzE2NC0uNjA0NS0uNDk5LTEuMDYxNS0uNTIwNWwtOC42NTkyLS4xMTIzYS4xNTU5LjE1NTkgMCAwIDEtLjEzMzMtLjA3MTNjLS4wMjgzLS4wNDItLjAzNTEtLjA5ODYtLjAyMS0uMTU1My4wMjc4LS4wODQuMTEyMy0uMTQ4NC4yMDM2LS4xNTYybDguNzM1OS0uMTEyM2MxLjAzNTEtLjA0ODkgMi4xNjAxLS44ODY4IDIuNTUzNy0xLjkxMzZsLjQ5OS0xLjMwMTNjLjAyMTUtLjA1NjEuMDI5My0uMTEyOC4wMTQ3LS4xNjgtLjU2MjUtMi41NDYzLTIuODM1LTQuNDQ1My01LjU0OTktNC40NDUzLTIuNTAzOSAwLTQuNjI4NCAxLjYxNzctNS4zODc2IDMuODYxNC0uNDkyNy0uMzY1OC0xLjExODctLjU2MjUtMS43OTQtLjQ5OS0xLjIwMjYuMTE5LTIuMTY2NSAxLjA4My0yLjI4NjEgMi4yODU2LS4wMjgzLjMxLS4wMDY5LjYxMjguMDYzNS44OTRDMS41NjgzIDEzLjE3MSAwIDE0Ljc3NTQgMCAxNi43NTJjMCAuMTc0OC4wMTQyLjM1MTUuMDM1Mi41MjczLjAxNDEuMDgzLjA4NDQuMTQ3NS4xNjg5LjE0NzVoMTUuOTgxNGMuMDkwOSAwIC4xNzU4LS4wNjQ1LjIwMzItLjE1NTNsLjEyLS40MjY4em0yLjc1NjgtNS41NjM0Yy0uMDc3MSAwLS4xNjExIDAtLjIzODMuMDExMi0uMDU2NiAwLS4xMDU0LjA0MTUtLjEyNy4wOTc2bC0uMzM3OCAxLjE3NDRjLS4xNDc1LjUwNjgtLjA5MTguOTcwNy4xNTQzIDEuMzE2NC4yMjU2LjMxNjQuNjA1NS40OTggMS4wNjI1LjUxOTVsMS44NDM3LjExMzNjLjA1NTcgMCAuMTA1NS4wMjYzLjEzMjkuMDcwMy4wMjgzLjA0My4wMzUxLjEwNzQuMDIxNC4xNTYyLS4wMjgzLjA4NC0uMTEzMi4xNDg1LS4yMDQuMTU1M2wtMS45MjEuMTEyM2MtMS4wNDEuMDQ4OC0yLjE1ODIuODg2Ny0yLjU1MjcgMS45MTRsLS4xNDA2LjM1ODVjLS4wMjgzLjA3MTMuMDIxNS4xNDE2LjA5ODYuMTQxNmg2LjU5NzdjLjA3NzEgMCAuMTQ3NC0uMDQ4OS4xNjktLjEyNi4xMTIyLS40MDgyLjE3NTctLjgzNy4xNzU3LTEuMjgwMyAwLTIuNjAyNS0yLjEyNS00LjcyNy00LjczNDQtNC43MjciLz48L3N2Zz4=" x="686" y="563.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="766" y="605.5" font-size="30" fill="#1a2422" font-weight="700">Rate Limiting</text>
+<rect x="664" y="678" width="392" height="118" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="664" y="678" width="8" height="118" rx="4" fill="#F38020"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjRjM4MDIwIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+Q2xvdWRmbGFyZTwvdGl0bGU+PHBhdGggZD0iTTE2LjUwODggMTYuODQ0N2MuMTQ3NS0uNTA2OC4wOTA4LS45NzA3LS4xNTUzLTEuMzE1NC0uMjI0Ni0uMzE2NC0uNjA0NS0uNDk5LTEuMDYxNS0uNTIwNWwtOC42NTkyLS4xMTIzYS4xNTU5LjE1NTkgMCAwIDEtLjEzMzMtLjA3MTNjLS4wMjgzLS4wNDItLjAzNTEtLjA5ODYtLjAyMS0uMTU1My4wMjc4LS4wODQuMTEyMy0uMTQ4NC4yMDM2LS4xNTYybDguNzM1OS0uMTEyM2MxLjAzNTEtLjA0ODkgMi4xNjAxLS44ODY4IDIuNTUzNy0xLjkxMzZsLjQ5OS0xLjMwMTNjLjAyMTUtLjA1NjEuMDI5My0uMTEyOC4wMTQ3LS4xNjgtLjU2MjUtMi41NDYzLTIuODM1LTQuNDQ1My01LjU0OTktNC40NDUzLTIuNTAzOSAwLTQuNjI4NCAxLjYxNzctNS4zODc2IDMuODYxNC0uNDkyNy0uMzY1OC0xLjExODctLjU2MjUtMS43OTQtLjQ5OS0xLjIwMjYuMTE5LTIuMTY2NSAxLjA4My0yLjI4NjEgMi4yODU2LS4wMjgzLjMxLS4wMDY5LjYxMjguMDYzNS44OTRDMS41NjgzIDEzLjE3MSAwIDE0Ljc3NTQgMCAxNi43NTJjMCAuMTc0OC4wMTQyLjM1MTUuMDM1Mi41MjczLjAxNDEuMDgzLjA4NDQuMTQ3NS4xNjg5LjE0NzVoMTUuOTgxNGMuMDkwOSAwIC4xNzU4LS4wNjQ1LjIwMzItLjE1NTNsLjEyLS40MjY4em0yLjc1NjgtNS41NjM0Yy0uMDc3MSAwLS4xNjExIDAtLjIzODMuMDExMi0uMDU2NiAwLS4xMDU0LjA0MTUtLjEyNy4wOTc2bC0uMzM3OCAxLjE3NDRjLS4xNDc1LjUwNjgtLjA5MTguOTcwNy4xNTQzIDEuMzE2NC4yMjU2LjMxNjQuNjA1NS40OTggMS4wNjI1LjUxOTVsMS44NDM3LjExMzNjLjA1NTcgMCAuMTA1NS4wMjYzLjEzMjkuMDcwMy4wMjgzLjA0My4wMzUxLjEwNzQuMDIxNC4xNTYyLS4wMjgzLjA4NC0uMTEzMi4xNDg1LS4yMDQuMTU1M2wtMS45MjEuMTEyM2MtMS4wNDEuMDQ4OC0yLjE1ODIuODg2Ny0yLjU1MjcgMS45MTRsLS4xNDA2LjM1ODVjLS4wMjgzLjA3MTMuMDIxNS4xNDE2LjA5ODYuMTQxNmg2LjU5NzdjLjA3NzEgMCAuMTQ3NC0uMDQ4OS4xNjktLjEyNi4xMTIyLS40MDgyLjE3NTctLjgzNy4xNzU3LTEuMjgwMyAwLTIuNjAyNS0yLjEyNS00LjcyNy00LjczNDQtNC43MjciLz48L3N2Zz4=" x="686" y="705.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="766" y="747.5" font-size="30" fill="#1a2422" font-weight="700">Bot Fight Mode</text>
+<rect x="664" y="820" width="392" height="118" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="664" y="820" width="8" height="118" rx="4" fill="#F38020"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjRjM4MDIwIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+Q2xvdWRmbGFyZTwvdGl0bGU+PHBhdGggZD0iTTE2LjUwODggMTYuODQ0N2MuMTQ3NS0uNTA2OC4wOTA4LS45NzA3LS4xNTUzLTEuMzE1NC0uMjI0Ni0uMzE2NC0uNjA0NS0uNDk5LTEuMDYxNS0uNTIwNWwtOC42NTkyLS4xMTIzYS4xNTU5LjE1NTkgMCAwIDEtLjEzMzMtLjA3MTNjLS4wMjgzLS4wNDItLjAzNTEtLjA5ODYtLjAyMS0uMTU1My4wMjc4LS4wODQuMTEyMy0uMTQ4NC4yMDM2LS4xNTYybDguNzM1OS0uMTEyM2MxLjAzNTEtLjA0ODkgMi4xNjAxLS44ODY4IDIuNTUzNy0xLjkxMzZsLjQ5OS0xLjMwMTNjLjAyMTUtLjA1NjEuMDI5My0uMTEyOC4wMTQ3LS4xNjgtLjU2MjUtMi41NDYzLTIuODM1LTQuNDQ1My01LjU0OTktNC40NDUzLTIuNTAzOSAwLTQuNjI4NCAxLjYxNzctNS4zODc2IDMuODYxNC0uNDkyNy0uMzY1OC0xLjExODctLjU2MjUtMS43OTQtLjQ5OS0xLjIwMjYuMTE5LTIuMTY2NSAxLjA4My0yLjI4NjEgMi4yODU2LS4wMjgzLjMxLS4wMDY5LjYxMjguMDYzNS44OTRDMS41NjgzIDEzLjE3MSAwIDE0Ljc3NTQgMCAxNi43NTJjMCAuMTc0OC4wMTQyLjM1MTUuMDM1Mi41MjczLjAxNDEuMDgzLjA4NDQuMTQ3NS4xNjg5LjE0NzVoMTUuOTgxNGMuMDkwOSAwIC4xNzU4LS4wNjQ1LjIwMzItLjE1NTNsLjEyLS40MjY4em0yLjc1NjgtNS41NjM0Yy0uMDc3MSAwLS4xNjExIDAtLjIzODMuMDExMi0uMDU2NiAwLS4xMDU0LjA0MTUtLjEyNy4wOTc2bC0uMzM3OCAxLjE3NDRjLS4xNDc1LjUwNjgtLjA5MTguOTcwNy4xNTQzIDEuMzE2NC4yMjU2LjMxNjQuNjA1NS40OTggMS4wNjI1LjUxOTVsMS44NDM3LjExMzNjLjA1NTcgMCAuMTA1NS4wMjYzLjEzMjkuMDcwMy4wMjgzLjA0My4wMzUxLjEwNzQuMDIxNC4xNTYyLS4wMjgzLjA4NC0uMTEzMi4xNDg1LS4yMDQuMTU1M2wtMS45MjEuMTEyM2MtMS4wNDEuMDQ4OC0yLjE1ODIuODg2Ny0yLjU1MjcgMS45MTRsLS4xNDA2LjM1ODVjLS4wMjgzLjA3MTMuMDIxNS4xNDE2LjA5ODYuMTQxNmg2LjU5NzdjLjA3NzEgMCAuMTQ3NC0uMDQ4OS4xNjktLjEyNi4xMTIyLS40MDgyLjE3NTctLjgzNy4xNzU3LTEuMjgwMyAwLTIuNjAyNS0yLjEyNS00LjcyNy00LjczNDQtNC43MjciLz48L3N2Zz4=" x="686" y="847.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="766" y="889.5" font-size="30" fill="#1a2422" font-weight="700">No Cache · No Index</text>
+<rect x="1160" y="60" width="1200" height="900" rx="18" fill="#fdf6f5" stroke="#C74634" stroke-width="3"/>
+<rect x="1180" y="39" width="347" height="42" rx="6" fill="#C74634"/>
+<path d="M1198.4 68.4 h13.8 a5.1000000000000005 5.1000000000000005 0 0 0 0-10.200000000000001 a7.199999999999999 7.199999999999999 0 0 0-13.8-2.4 a4.8 4.8 0 0 0-6.6 4.8 a3.9000000000000004 3.9000000000000004 0 0 0 1.7999999999999998 7.800000000000001 z" fill="none" stroke="#fff" stroke-width="2.1" stroke-linejoin="round"/>
+<text x="1228" y="68" font-size="26" fill="#fff" font-weight="700">OCI Infrastructure</text>
+<rect x="1184" y="110" width="840" height="830" rx="18" fill="#ffffff" stroke="#8C4FFF" stroke-width="3"/>
+<rect x="1204" y="89" width="78" height="42" rx="6" fill="#8C4FFF"/>
+<text x="1216" y="118" font-size="22" fill="#fff" font-weight="700">VCN</text>
+<rect x="1204" y="160" width="800" height="170" rx="18" fill="#f6f2ff" stroke="#8C4FFF" stroke-width="3" stroke-dasharray="10 8"/>
+<rect x="1224" y="139" width="191" height="42" rx="6" fill="#8C4FFF"/>
+<text x="1236" y="168" font-size="20" fill="#fff" font-weight="700">public subnet</text>
+<rect x="1224" y="200" width="376" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="1224" y="200" width="8" height="110" rx="4" fill="#8C4FFF"/>
+<rect x="1246" y="223.0" width="64" height="64" rx="12" fill="#8C4FFF"/>
+<text x="1278.0" y="263.0" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">LB</text>
+<text x="1326" y="251.5" font-size="30" fill="#1a2422" font-weight="700">Load Balancer</text>
+<text x="1326" y="289.5" font-size="20" fill="#5c6a66">Cloudflare IPs only</text>
+<rect x="1616" y="200" width="368" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="1616" y="200" width="8" height="110" rx="4" fill="#DD344C"/>
+<rect x="1638" y="223.0" width="64" height="64" rx="12" fill="#DD344C"/>
+<text x="1670.0" y="263.0" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">SSH</text>
+<text x="1718" y="251.5" font-size="30" fill="#1a2422" font-weight="700">Bastion</text>
+<text x="1718" y="289.5" font-size="20" fill="#5c6a66">operator access only</text>
+<rect x="1204" y="380" width="800" height="220" rx="18" fill="#fff7f0" stroke="#ED7100" stroke-width="3" stroke-dasharray="10 8"/>
+<rect x="1224" y="359" width="272" height="42" rx="6" fill="#ED7100"/>
+<text x="1236" y="388" font-size="20" fill="#fff" font-weight="700">app subnet · private</text>
+<rect x="1224" y="420" width="376" height="160" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="1224" y="420" width="8" height="160" rx="4" fill="#ED7100"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjMDA5NjM5IiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+TkdJTlg8L3RpdGxlPjxwYXRoIGQ9Ik0xMiAwTDEuNjA1IDZ2MTJMMTIgMjRsMTAuMzk1LTZWNkwxMiAwem02IDE2LjU5YzAgLjcwNS0uNjQ2IDEuMjktMS41MjkgMS4yOS0uNjMxIDAtMS4zNTEtLjI1NS0xLjgwMS0uODFsLTYtNy4xNDF2Ni42NmMwIC43MjEtLjU3IDEuMjktMS4yNzQgMS4yOUg3LjMyYy0uNzIxIDAtMS4yOS0uNi0xLjI5LTEuMjlWNy40MWMwLS43MDUuNjMtMS4yOSAxLjUtMS4yOS42NDYgMCAxLjM4LjI1NSAxLjgzLjgxbDUuOTcgNy4xNDFWNy40MWMwLS43MjEuNi0xLjI5IDEuMjktMS4yOWguMDc1Yy43MiAwIDEuMjkuNiAxLjI5IDEuMjl2OS4xOEgxOHoiLz48L3N2Zz4=" x="1246" y="468.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="1326" y="482.5" font-size="30" fill="#1a2422" font-weight="700">backend1</text>
+<text x="1326" y="520.5" font-size="20" fill="#5c6a66">nginx + API container</text>
+<text x="1326" y="548.5" font-size="20" fill="#5c6a66">FD1</text>
+<rect x="1616" y="420" width="368" height="160" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="1616" y="420" width="8" height="160" rx="4" fill="#ED7100"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjMDA5NjM5IiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+TkdJTlg8L3RpdGxlPjxwYXRoIGQ9Ik0xMiAwTDEuNjA1IDZ2MTJMMTIgMjRsMTAuMzk1LTZWNkwxMiAwem02IDE2LjU5YzAgLjcwNS0uNjQ2IDEuMjktMS41MjkgMS4yOS0uNjMxIDAtMS4zNTEtLjI1NS0xLjgwMS0uODFsLTYtNy4xNDF2Ni42NmMwIC43MjEtLjU3IDEuMjktMS4yNzQgMS4yOUg3LjMyYy0uNzIxIDAtMS4yOS0uNi0xLjI5LTEuMjlWNy40MWMwLS43MDUuNjMtMS4yOSAxLjUtMS4yOS42NDYgMCAxLjM4LjI1NSAxLjgzLjgxbDUuOTcgNy4xNDFWNy40MWMwLS43MjEuNi0xLjI5IDEuMjktMS4yOWguMDc1Yy43MiAwIDEuMjkuNiAxLjI5IDEuMjl2OS4xOEgxOHoiLz48L3N2Zz4=" x="1638" y="468.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="1718" y="482.5" font-size="30" fill="#1a2422" font-weight="700">backend2</text>
+<text x="1718" y="520.5" font-size="20" fill="#5c6a66">nginx + API container</text>
+<text x="1718" y="548.5" font-size="20" fill="#5c6a66">FD2</text>
+<rect x="1204" y="650" width="800" height="272" rx="18" fill="#fdf2fb" stroke="#C925D1" stroke-width="3" stroke-dasharray="10 8"/>
+<rect x="1224" y="629" width="284" height="42" rx="6" fill="#C925D1"/>
+<text x="1236" y="658" font-size="20" fill="#fff" font-weight="700">data subnet · private</text>
+<rect x="1224" y="690" width="376" height="100" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="1224" y="690" width="8" height="100" rx="4" fill="#C925D1"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjNDE2OUUxIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+UG9zdGdyZVNRTDwvdGl0bGU+PHBhdGggZD0iTTIzLjU1OTQgMTQuNzIyOGEuNTI2OS41MjY5IDAgMCAwLS4wNTYzLS4xMTkxYy0uMTM5LS4yNjMyLS40NzY4LS4zNDE4LTEuMDA3NC0uMjMyMS0xLjY1MzMuMzQxMS0yLjI5MzUuMTMxMi0yLjUyNTYtLjAxOTEgMS4zNDItMi4wNDgyIDIuNDQ1LTQuNTIyIDMuMDQxMS02LjgyOTcuMjcxNC0xLjA1MDcuNzk4Mi0zLjUyMzcuMTIyMi00LjczMTZhMS41NjQxIDEuNTY0MSAwIDAgMC0uMTUwOS0uMjM1QzIxLjY5MzEuOTA4NiAxOS44MDA3LjAyNDggMTcuNTA5OS4wMDA1Yy0xLjQ5NDctLjAxNTgtMi43NzA1LjM0NjEtMy4xMTYxLjQ3OTRhOS40NDkgOS40NDkgMCAwIDAtLjUxNTktLjA4MTYgOC4wNDQgOC4wNDQgMCAwIDAtMS4zMTE0LS4xMjc4Yy0xLjE4MjItLjAxODQtMi4yMDM4LjI2NDItMy4wNDk4Ljg0MDYtLjg1NzMtLjMyMTEtNC43ODg4LTEuNjQ1LTcuMjIxOS4wNzg4Qy45MzU5IDIuMTUyNi4zMDg2IDMuODczMy40MzAyIDYuMzA0M2MuMDQwOS44MTguNTA2OSAzLjMzNCAxLjI0MjMgNS43NDM2LjQ1OTggMS41MDY1LjkzODcgMi43MDE5IDEuNDMzNCAzLjU4Mi41NTMuOTk0MiAxLjEyNTkgMS41OTMzIDEuNzE0MyAxLjc4OTUuNDQ3NC4xNDkxIDEuMTMyNy4xNDQxIDEuODU4MS0uNzI3OS44MDEyLS45NjM1IDEuNTkwMy0xLjgyNTggMS45NDQ2LTIuMjA2OS40MzUxLjIzNTUuOTA2NC4zNjI1IDEuMzkuMzc3MmEuMDU2OS4wNTY5IDAgMCAwIC4wMDA0LjAwNDEgMTEuMDMxMiAxMS4wMzEyIDAgMCAwLS4yNDcyLjMwNTRjLS4zMzg5LjQzMDItLjQwOTQuNTE5Ny0xLjUwMDIuNzQ0My0uMzEwMi4wNjQtMS4xMzQ0LjIzMzktMS4xNDY0LjgxMTUtLjAwMjUuMTIyNC4wMzI5LjIzMDkuMDkxOS4zMjY4LjIyNjkuNDIzMS45MjE2LjYwOTcgMS4wMTUuNjMzMSAxLjMzNDUuMzMzNSAyLjUwNDQuMDkyIDMuMzcxNC0uNjc4Ny0uMDE3IDIuMjMxLjA3NzUgNC40MTc0LjM0NTQgNS4wODc0LjIyMTIuNTUyOS43NjE4IDEuOTA0NSAyLjQ2OTIgMS45MDQzLjI1MDUgMCAuNTI2My0uMDI5MS44Mjk2LS4wOTQxIDEuNzgxOS0uMzgyMSAyLjU1NTctMS4xNjk2IDIuODU1LTIuOTA1OS4xNTAzLS44NzA3LjQwMTYtMi44NzUzLjUzODgtNC4xMDEyLjAxNjktLjA3MDMuMDM1Ny0uMTIwNy4wNTctLjEzNjIuMDAwNy0uMDAwNS4wNjk3LS4wNDcxLjQyNzIuMDMwN2EuMzY3My4zNjczIDAgMCAwIC4wNDQzLjAwNjhsLjI1MzkuMDIyMy4wMTQ5LjAwMWMuODQ2OC4wMzg0IDEuOTExNC0uMTQyNiAyLjUzMTItLjQzMDguNjQzOC0uMjk4OCAxLjgwNTctMS4wMzIzIDEuNTk1MS0xLjY2OTh6TTIuMzcxIDExLjg3NjVjLS43NDM1LTIuNDM1OC0xLjE3NzktNC44ODUxLTEuMjEyMy01LjU3MTktLjEwODYtMi4xNzE0LjQxNzEtMy42ODI5IDEuNTYyMy00LjQ5MjcgMS44MzY3LTEuMjk4NiA0LjgzOTgtLjU0MDggNi4xMDgtLjEzLS4wMDMyLjAwMzItLjAwNjYuMDA2MS0uMDA5OC4wMDk0LTIuMDIzOCAyLjA0NC0xLjk3NTggNS41MzYtMS45NzA4IDUuNzQ5NS0uMDAwMi4wODIzLjAwNjYuMTk4OS4wMTYyLjM1OTMuMDM0OC41ODczLjA5OTYgMS42ODA0LS4wNzM1IDIuOTE4NC0uMTYwOSAxLjE1MDQuMTkzNyAyLjI3NjQuOTcyOCAzLjA4OTIuMDgwNi4wODQxLjE2NDguMTYzMS4yNTE4LjIzNzQtLjM0NjguMzcxNC0xLjEwMDQgMS4xOTI2LTEuOTAyNSAyLjE1NzYtLjU2NzcuNjgyNS0uOTU5Ny41NTE3LTEuMDg4Ni41MDg3LS4zOTE5LS4xMzA3LS44MTMtLjU4NzEtMS4yMzgxLTEuMzIyMy0uNDc5Ni0uODM5LS45NjM1LTIuMDMxNy0xLjQxNTUtMy41MTI2em02LjAwNzIgNS4wODcxYy0uMTcxMS0uMDQyOC0uMzI3MS0uMTEzMi0uNDMyMi0uMTc3Mi4wODg5LS4wMzk0LjIzNzQtLjA5MDIuNDgzMy0uMTQwOSAxLjI4MzMtLjI2NDEgMS40ODE1LS40NTA2IDEuOTE0My0xLjAwMDIuMDk5Mi0uMTI2LjIxMTYtLjI2ODcuMzY3My0uNDQyNmEuMzU0OS4zNTQ5IDAgMCAwIC4wNzM3LS4xMjk4Yy4xNzA4LS4xNTEzLjI3MjQtLjEwOTkuNDM2OS0uMDQxNy4xNTYuMDY0Ni4zMDc4LjI2LjM2OTUuNDc1Mi4wMjkxLjEwMTYuMDYxOS4yOTQ1LS4wNDUyLjQ0NDQtLjkwNDMgMS4yNjU4LTIuMjIxNiAxLjI0OTQtMy4xNjc2IDEuMDEyOHptMi4wOTQtMy45ODgtLjA1MjUuMTQxYy0uMTMzLjM1NjYtLjI1NjcuNjg4MS0uMzMzNCAxLjAwMy0uNjY3NC0uMDAyMS0xLjMxNjgtLjI4NzItMS44MTA1LS44MDI0LS42Mjc5LS42NTUxLS45MTMxLTEuNTY2NC0uNzgyNS0yLjUwMDQuMTgyOC0xLjMwNzkuMTE1My0yLjQ0NjguMDc5LTMuMDU4Ni0uMDA1LS4wODU3LS4wMDk1LS4xNjA3LS4wMTIyLS4yMTk5LjI5NTctLjI2MjEgMS42NjU5LS45OTYyIDIuNjQyOS0uNzcyNC40NDU5LjEwMjIuNzE3Ni40MDU3LjgzMDUuOTI4LjU4NDYgMi43MDM4LjA3NzQgMy44MzA3LS4zMzAyIDQuNzM2My0uMDg0LjE4NjYtLjE2MzMuMzYyOS0uMjMxMS41NDU0em03LjM2MzcgNC41NzI1Yy0uMDE2OS4xNzY4LS4wMzU4LjM3Ni0uMDYxOC41OTU5bC0uMTQ2LjQzODNhLjM1NDcuMzU0NyAwIDAgMC0uMDE4Mi4xMDc3Yy0uMDA1OS40NzQ3LS4wNTQuNjQ4OS0uMTE1Ljg2OTMtLjA2MzQuMjI5Mi0uMTM1My40ODkxLS4xNzk0IDEuMDU3NS0uMTEgMS40MTQzLS44NzgyIDIuMjI2Ny0yLjQxNzIgMi41NTY1LTEuNTE1NS4zMjUxLTEuNzg0My0uNDk2OC0yLjAyMTItMS4yMjE3YTYuNTgyNCA2LjU4MjQgMCAwIDAtLjA3NjktLjIyNjZjLS4yMTU0LS41ODU4LS4xOTExLTEuNDExOS0uMTU3NC0yLjU1NTEuMDE2NS0uNTYxMi0uMDI0OS0xLjkwMTMtLjMzMDItMi42NDYyLjAwNDQtLjI5MzIuMDEwNi0uNTkwOS4wMTktLjg5MThhLjM1MjkuMzUyOSAwIDAgMC0uMDE1My0uMTEyNiAxLjQ5MjcgMS40OTI3IDAgMCAwLS4wNDM5LS4yMDhjLS4xMjI2LS40MjgzLS40MjEzLS43ODY2LS43Nzk3LS45MzUxLS4xNDI0LS4wNTktLjQwMzgtLjE2NzItLjcxNzgtLjA4NjkuMDY3LS4yNzYuMTgzMS0uNTg3NS4zMDktLjkyNDlsLjA1MjktLjE0MmMuMDU5NS0uMTYuMTM0LS4zMjU3LjIxMy0uNTAxMi40MjY1LS45NDc2IDEuMDEwNi0yLjI0NTMuMzc2Ni01LjE3NzItLjIzNzQtMS4wOTgxLTEuMDMwNC0xLjYzNDMtMi4yMzI0LTEuNTA5OC0uNzIwNy4wNzQ2LTEuMzc5OS4zNjU0LTEuNzA4OC41MzIxYTUuNjcxNiA1LjY3MTYgMCAwIDAtLjE5NTguMTA0MWMuMDkxOC0xLjEwNjQuNDM4Ni0zLjE3NDEgMS43MzU3LTQuNDgyM2E0LjAzMDYgNC4wMzA2IDAgMCAxIC4zMDMzLS4yNzYuMzUzMi4zNTMyIDAgMCAwIC4xNDQ3LS4wNjQ0Yy43NTI0LS41NzA2IDEuNjk0NS0uODUwNiAyLjgwMi0uODMyNS40MDkxLjAwNjcuODAxNy4wMzM5IDEuMTc0Mi4wODEgMS45MzkuMzU0NCAzLjI0MzkgMS40NDY4IDQuMDM1OSAyLjM4MjcuODE0My45NjIzIDEuMjU1MiAxLjkzMTUgMS40MzEyIDIuNDU0My0xLjMyMzItLjEzNDYtMi4yMjM0LjEyNjgtMi42Nzk3Ljc3OS0uOTkyNiAxLjQxODkuNTQzIDQuMTcyOSAxLjI4MTEgNS40OTY0LjEzNTMuMjQyNi4yNTIyLjQ1MjIuMjg4OS41NDEzLjI0MDMuNTgyNS41NTE1Ljk3MTMuNzc4NyAxLjI1NTIuMDY5Ni4wODcuMTM3Mi4xNzE0LjE4ODUuMjQ1LS40MDA4LjExNTUtMS4xMjA4LjM4MjUtMS4wNTUyIDEuNzE3LS4wMTIzLjE1NjMtLjA0MjMuNDQ2OS0uMDgzNC44MTQ4LS4wNDYxLjIwNzctLjA3MDIuNDYwMy0uMDk5NC43NjYyem0uODkwNS0xLjYyMTFjLS4wNDA1LS44MzE2LjI2OTEtLjkxODUuNTk2Ny0xLjAxMDVhMi44NTY2IDIuODU2NiAwIDAgMCAuMTM1LS4wNDA2IDEuMjAyIDEuMjAyIDAgMCAwIC4xMzQyLjEwM2MuNTcwMy4zNzY1IDEuNTgyMy40MjEzIDMuMDA2OC4xMzQ0LS4yMDE2LjE3NjktLjUxODkuMzk5NC0uOTUzMy42MDExLS40MDk4LjE5MDMtMS4wOTU3LjMzMy0xLjc0NzMuMzYzNi0uNzE5Ny4wMzM2LTEuMDg1OS0uMDgwNy0xLjE3MjEtLjE1MXptLjU2OTUtOS4yNzEyYy0uMDA1OS4zNTA4LS4wNTQyLjY2OTItLjEwNTQgMS4wMDE3LS4wNTUuMzU3Ni0uMTEyLjcyNzQtLjEyNjQgMS4xNzYyLS4wMTQyLjQzNjguMDQwNC44OTA5LjA5MzIgMS4zMzAxLjEwNjYuODg3LjIxNiAxLjgwMDMtLjIwNzUgMi43MDE0YTMuNTI3MiAzLjUyNzIgMCAwIDEtLjE4NzYtLjM4NTZjLS4wNTI3LS4xMjc2LS4xNjY5LS4zMzI2LS4zMjUxLS42MTYyLS42MTU2LTEuMTA0MS0yLjA1NzQtMy42ODk2LTEuMzE5My00Ljc0NDYuMzc5NS0uNTQyNyAxLjM0MDgtLjU2NjEgMi4xNzgxLS40NjN6bS4yMjg0IDcuMDEzN2ExMi4zNzYyIDEyLjM3NjIgMCAwIDAtLjA4NTMtLjEwNzRsLS4wMzU1LS4wNDQ0Yy43MjYyLTEuMTk5NS41ODQyLTIuMzg2Mi40NTc4LTMuNDM4NS0uMDUxOS0uNDMxOC0uMTAwOS0uODM5Ni0uMDg4NS0xLjIyMjYuMDEyOS0uNDA2MS4wNjY2LS43NTQzLjExODUtMS4wOTExLjA2MzktLjQxNS4xMjg4LS44NDQzLjExMDktMS4zNTA1LjAxMzQtLjA1MzEuMDE4OC0uMTE1OC4wMTE4LS4xOTAyLS4wNDU3LS40ODU1LS41OTk5LTEuOTM4LTEuNzI5NC0zLjI1My0uNjA3Ni0uNzA3My0xLjQ4OTYtMS40OTcyLTIuNjg4OS0yLjAzOTUuNTI1MS0uMTA2NiAxLjIzMjgtLjIwMzUgMi4wMjQ0LS4xODU5IDIuMDUxNS4wNDU2IDMuNjc0Ni44MTM1IDQuODI0MiAyLjI4MjRhLjkwOC45MDggMCAwIDEgLjA2NjcuMTAwMmMuNzIzMSAxLjM1NTYtLjI3NjIgNi4yNzUxLTIuOTg2NyAxMC41NDA1em0tOC44MTY2LTYuMTE2MmMtLjAyNS4xNzk0LS4zMDg5LjQyMjUtLjYyMTEuNDIyNWEuNTgyMS41ODIxIDAgMCAxLS4wODA5LS4wMDU2Yy0uMTg3My0uMDI2LS4zNzY1LS4xNDQtLjUwNTktLjMxNTYtLjA0NTgtLjA2MDUtLjEyMDMtLjE3OC0uMTA1NS0uMjg0NC4wMDU1LS4wNDAxLjAyNjEtLjA5ODUuMDkyNS0uMTQ4OC4xMTgyLS4wODk0LjM1MTgtLjEyMjYuNjA5Ni0uMDg2Ny4zMTYzLjA0NDEuNjQyNi4xOTM4LjYxMTMuNDE4NnptNy45MzA1LS40MTE0Yy4wMTExLjA3OTItLjA0OS4yMDEtLjE1MzEuMzEwMi0uMDY4My4wNzE3LS4yMTIuMTk2MS0uNDA3OS4yMjMyYS41NDU2LjU0NTYgMCAwIDEtLjA3NS4wMDUyYy0uMjkzNSAwLS41NDE0LS4yMzQ0LS41NjA3LS4zNzE3LS4wMjQtLjE3NjUuMjY0MS0uMzEwNi41NjExLS4zNTIuMjk3LS4wNDE0LjYxMTEuMDA4OC42MzU2LjE4NTF6Ii8+PC9zdmc+" x="1246" y="708.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="1326" y="735.8" font-size="28" fill="#1a2422" font-weight="700">db1 · PostgreSQL</text>
+<text x="1326" y="773.8" font-size="20" fill="#5c6a66">primary · session ledger</text>
+<rect x="1616" y="690" width="368" height="100" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="1616" y="690" width="8" height="100" rx="4" fill="#C925D1"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjNDE2OUUxIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+UG9zdGdyZVNRTDwvdGl0bGU+PHBhdGggZD0iTTIzLjU1OTQgMTQuNzIyOGEuNTI2OS41MjY5IDAgMCAwLS4wNTYzLS4xMTkxYy0uMTM5LS4yNjMyLS40NzY4LS4zNDE4LTEuMDA3NC0uMjMyMS0xLjY1MzMuMzQxMS0yLjI5MzUuMTMxMi0yLjUyNTYtLjAxOTEgMS4zNDItMi4wNDgyIDIuNDQ1LTQuNTIyIDMuMDQxMS02LjgyOTcuMjcxNC0xLjA1MDcuNzk4Mi0zLjUyMzcuMTIyMi00LjczMTZhMS41NjQxIDEuNTY0MSAwIDAgMC0uMTUwOS0uMjM1QzIxLjY5MzEuOTA4NiAxOS44MDA3LjAyNDggMTcuNTA5OS4wMDA1Yy0xLjQ5NDctLjAxNTgtMi43NzA1LjM0NjEtMy4xMTYxLjQ3OTRhOS40NDkgOS40NDkgMCAwIDAtLjUxNTktLjA4MTYgOC4wNDQgOC4wNDQgMCAwIDAtMS4zMTE0LS4xMjc4Yy0xLjE4MjItLjAxODQtMi4yMDM4LjI2NDItMy4wNDk4Ljg0MDYtLjg1NzMtLjMyMTEtNC43ODg4LTEuNjQ1LTcuMjIxOS4wNzg4Qy45MzU5IDIuMTUyNi4zMDg2IDMuODczMy40MzAyIDYuMzA0M2MuMDQwOS44MTguNTA2OSAzLjMzNCAxLjI0MjMgNS43NDM2LjQ1OTggMS41MDY1LjkzODcgMi43MDE5IDEuNDMzNCAzLjU4Mi41NTMuOTk0MiAxLjEyNTkgMS41OTMzIDEuNzE0MyAxLjc4OTUuNDQ3NC4xNDkxIDEuMTMyNy4xNDQxIDEuODU4MS0uNzI3OS44MDEyLS45NjM1IDEuNTkwMy0xLjgyNTggMS45NDQ2LTIuMjA2OS40MzUxLjIzNTUuOTA2NC4zNjI1IDEuMzkuMzc3MmEuMDU2OS4wNTY5IDAgMCAwIC4wMDA0LjAwNDEgMTEuMDMxMiAxMS4wMzEyIDAgMCAwLS4yNDcyLjMwNTRjLS4zMzg5LjQzMDItLjQwOTQuNTE5Ny0xLjUwMDIuNzQ0My0uMzEwMi4wNjQtMS4xMzQ0LjIzMzktMS4xNDY0LjgxMTUtLjAwMjUuMTIyNC4wMzI5LjIzMDkuMDkxOS4zMjY4LjIyNjkuNDIzMS45MjE2LjYwOTcgMS4wMTUuNjMzMSAxLjMzNDUuMzMzNSAyLjUwNDQuMDkyIDMuMzcxNC0uNjc4Ny0uMDE3IDIuMjMxLjA3NzUgNC40MTc0LjM0NTQgNS4wODc0LjIyMTIuNTUyOS43NjE4IDEuOTA0NSAyLjQ2OTIgMS45MDQzLjI1MDUgMCAuNTI2My0uMDI5MS44Mjk2LS4wOTQxIDEuNzgxOS0uMzgyMSAyLjU1NTctMS4xNjk2IDIuODU1LTIuOTA1OS4xNTAzLS44NzA3LjQwMTYtMi44NzUzLjUzODgtNC4xMDEyLjAxNjktLjA3MDMuMDM1Ny0uMTIwNy4wNTctLjEzNjIuMDAwNy0uMDAwNS4wNjk3LS4wNDcxLjQyNzIuMDMwN2EuMzY3My4zNjczIDAgMCAwIC4wNDQzLjAwNjhsLjI1MzkuMDIyMy4wMTQ5LjAwMWMuODQ2OC4wMzg0IDEuOTExNC0uMTQyNiAyLjUzMTItLjQzMDguNjQzOC0uMjk4OCAxLjgwNTctMS4wMzIzIDEuNTk1MS0xLjY2OTh6TTIuMzcxIDExLjg3NjVjLS43NDM1LTIuNDM1OC0xLjE3NzktNC44ODUxLTEuMjEyMy01LjU3MTktLjEwODYtMi4xNzE0LjQxNzEtMy42ODI5IDEuNTYyMy00LjQ5MjcgMS44MzY3LTEuMjk4NiA0LjgzOTgtLjU0MDggNi4xMDgtLjEzLS4wMDMyLjAwMzItLjAwNjYuMDA2MS0uMDA5OC4wMDk0LTIuMDIzOCAyLjA0NC0xLjk3NTggNS41MzYtMS45NzA4IDUuNzQ5NS0uMDAwMi4wODIzLjAwNjYuMTk4OS4wMTYyLjM1OTMuMDM0OC41ODczLjA5OTYgMS42ODA0LS4wNzM1IDIuOTE4NC0uMTYwOSAxLjE1MDQuMTkzNyAyLjI3NjQuOTcyOCAzLjA4OTIuMDgwNi4wODQxLjE2NDguMTYzMS4yNTE4LjIzNzQtLjM0NjguMzcxNC0xLjEwMDQgMS4xOTI2LTEuOTAyNSAyLjE1NzYtLjU2NzcuNjgyNS0uOTU5Ny41NTE3LTEuMDg4Ni41MDg3LS4zOTE5LS4xMzA3LS44MTMtLjU4NzEtMS4yMzgxLTEuMzIyMy0uNDc5Ni0uODM5LS45NjM1LTIuMDMxNy0xLjQxNTUtMy41MTI2em02LjAwNzIgNS4wODcxYy0uMTcxMS0uMDQyOC0uMzI3MS0uMTEzMi0uNDMyMi0uMTc3Mi4wODg5LS4wMzk0LjIzNzQtLjA5MDIuNDgzMy0uMTQwOSAxLjI4MzMtLjI2NDEgMS40ODE1LS40NTA2IDEuOTE0My0xLjAwMDIuMDk5Mi0uMTI2LjIxMTYtLjI2ODcuMzY3My0uNDQyNmEuMzU0OS4zNTQ5IDAgMCAwIC4wNzM3LS4xMjk4Yy4xNzA4LS4xNTEzLjI3MjQtLjEwOTkuNDM2OS0uMDQxNy4xNTYuMDY0Ni4zMDc4LjI2LjM2OTUuNDc1Mi4wMjkxLjEwMTYuMDYxOS4yOTQ1LS4wNDUyLjQ0NDQtLjkwNDMgMS4yNjU4LTIuMjIxNiAxLjI0OTQtMy4xNjc2IDEuMDEyOHptMi4wOTQtMy45ODgtLjA1MjUuMTQxYy0uMTMzLjM1NjYtLjI1NjcuNjg4MS0uMzMzNCAxLjAwMy0uNjY3NC0uMDAyMS0xLjMxNjgtLjI4NzItMS44MTA1LS44MDI0LS42Mjc5LS42NTUxLS45MTMxLTEuNTY2NC0uNzgyNS0yLjUwMDQuMTgyOC0xLjMwNzkuMTE1My0yLjQ0NjguMDc5LTMuMDU4Ni0uMDA1LS4wODU3LS4wMDk1LS4xNjA3LS4wMTIyLS4yMTk5LjI5NTctLjI2MjEgMS42NjU5LS45OTYyIDIuNjQyOS0uNzcyNC40NDU5LjEwMjIuNzE3Ni40MDU3LjgzMDUuOTI4LjU4NDYgMi43MDM4LjA3NzQgMy44MzA3LS4zMzAyIDQuNzM2My0uMDg0LjE4NjYtLjE2MzMuMzYyOS0uMjMxMS41NDU0em03LjM2MzcgNC41NzI1Yy0uMDE2OS4xNzY4LS4wMzU4LjM3Ni0uMDYxOC41OTU5bC0uMTQ2LjQzODNhLjM1NDcuMzU0NyAwIDAgMC0uMDE4Mi4xMDc3Yy0uMDA1OS40NzQ3LS4wNTQuNjQ4OS0uMTE1Ljg2OTMtLjA2MzQuMjI5Mi0uMTM1My40ODkxLS4xNzk0IDEuMDU3NS0uMTEgMS40MTQzLS44NzgyIDIuMjI2Ny0yLjQxNzIgMi41NTY1LTEuNTE1NS4zMjUxLTEuNzg0My0uNDk2OC0yLjAyMTItMS4yMjE3YTYuNTgyNCA2LjU4MjQgMCAwIDAtLjA3NjktLjIyNjZjLS4yMTU0LS41ODU4LS4xOTExLTEuNDExOS0uMTU3NC0yLjU1NTEuMDE2NS0uNTYxMi0uMDI0OS0xLjkwMTMtLjMzMDItMi42NDYyLjAwNDQtLjI5MzIuMDEwNi0uNTkwOS4wMTktLjg5MThhLjM1MjkuMzUyOSAwIDAgMC0uMDE1My0uMTEyNiAxLjQ5MjcgMS40OTI3IDAgMCAwLS4wNDM5LS4yMDhjLS4xMjI2LS40MjgzLS40MjEzLS43ODY2LS43Nzk3LS45MzUxLS4xNDI0LS4wNTktLjQwMzgtLjE2NzItLjcxNzgtLjA4NjkuMDY3LS4yNzYuMTgzMS0uNTg3NS4zMDktLjkyNDlsLjA1MjktLjE0MmMuMDU5NS0uMTYuMTM0LS4zMjU3LjIxMy0uNTAxMi40MjY1LS45NDc2IDEuMDEwNi0yLjI0NTMuMzc2Ni01LjE3NzItLjIzNzQtMS4wOTgxLTEuMDMwNC0xLjYzNDMtMi4yMzI0LTEuNTA5OC0uNzIwNy4wNzQ2LTEuMzc5OS4zNjU0LTEuNzA4OC41MzIxYTUuNjcxNiA1LjY3MTYgMCAwIDAtLjE5NTguMTA0MWMuMDkxOC0xLjEwNjQuNDM4Ni0zLjE3NDEgMS43MzU3LTQuNDgyM2E0LjAzMDYgNC4wMzA2IDAgMCAxIC4zMDMzLS4yNzYuMzUzMi4zNTMyIDAgMCAwIC4xNDQ3LS4wNjQ0Yy43NTI0LS41NzA2IDEuNjk0NS0uODUwNiAyLjgwMi0uODMyNS40MDkxLjAwNjcuODAxNy4wMzM5IDEuMTc0Mi4wODEgMS45MzkuMzU0NCAzLjI0MzkgMS40NDY4IDQuMDM1OSAyLjM4MjcuODE0My45NjIzIDEuMjU1MiAxLjkzMTUgMS40MzEyIDIuNDU0My0xLjMyMzItLjEzNDYtMi4yMjM0LjEyNjgtMi42Nzk3Ljc3OS0uOTkyNiAxLjQxODkuNTQzIDQuMTcyOSAxLjI4MTEgNS40OTY0LjEzNTMuMjQyNi4yNTIyLjQ1MjIuMjg4OS41NDEzLjI0MDMuNTgyNS41NTE1Ljk3MTMuNzc4NyAxLjI1NTIuMDY5Ni4wODcuMTM3Mi4xNzE0LjE4ODUuMjQ1LS40MDA4LjExNTUtMS4xMjA4LjM4MjUtMS4wNTUyIDEuNzE3LS4wMTIzLjE1NjMtLjA0MjMuNDQ2OS0uMDgzNC44MTQ4LS4wNDYxLjIwNzctLjA3MDIuNDYwMy0uMDk5NC43NjYyem0uODkwNS0xLjYyMTFjLS4wNDA1LS44MzE2LjI2OTEtLjkxODUuNTk2Ny0xLjAxMDVhMi44NTY2IDIuODU2NiAwIDAgMCAuMTM1LS4wNDA2IDEuMjAyIDEuMjAyIDAgMCAwIC4xMzQyLjEwM2MuNTcwMy4zNzY1IDEuNTgyMy40MjEzIDMuMDA2OC4xMzQ0LS4yMDE2LjE3NjktLjUxODkuMzk5NC0uOTUzMy42MDExLS40MDk4LjE5MDMtMS4wOTU3LjMzMy0xLjc0NzMuMzYzNi0uNzE5Ny4wMzM2LTEuMDg1OS0uMDgwNy0xLjE3MjEtLjE1MXptLjU2OTUtOS4yNzEyYy0uMDA1OS4zNTA4LS4wNTQyLjY2OTItLjEwNTQgMS4wMDE3LS4wNTUuMzU3Ni0uMTEyLjcyNzQtLjEyNjQgMS4xNzYyLS4wMTQyLjQzNjguMDQwNC44OTA5LjA5MzIgMS4zMzAxLjEwNjYuODg3LjIxNiAxLjgwMDMtLjIwNzUgMi43MDE0YTMuNTI3MiAzLjUyNzIgMCAwIDEtLjE4NzYtLjM4NTZjLS4wNTI3LS4xMjc2LS4xNjY5LS4zMzI2LS4zMjUxLS42MTYyLS42MTU2LTEuMTA0MS0yLjA1NzQtMy42ODk2LTEuMzE5My00Ljc0NDYuMzc5NS0uNTQyNyAxLjM0MDgtLjU2NjEgMi4xNzgxLS40NjN6bS4yMjg0IDcuMDEzN2ExMi4zNzYyIDEyLjM3NjIgMCAwIDAtLjA4NTMtLjEwNzRsLS4wMzU1LS4wNDQ0Yy43MjYyLTEuMTk5NS41ODQyLTIuMzg2Mi40NTc4LTMuNDM4NS0uMDUxOS0uNDMxOC0uMTAwOS0uODM5Ni0uMDg4NS0xLjIyMjYuMDEyOS0uNDA2MS4wNjY2LS43NTQzLjExODUtMS4wOTExLjA2MzktLjQxNS4xMjg4LS44NDQzLjExMDktMS4zNTA1LjAxMzQtLjA1MzEuMDE4OC0uMTE1OC4wMTE4LS4xOTAyLS4wNDU3LS40ODU1LS41OTk5LTEuOTM4LTEuNzI5NC0zLjI1My0uNjA3Ni0uNzA3My0xLjQ4OTYtMS40OTcyLTIuNjg4OS0yLjAzOTUuNTI1MS0uMTA2NiAxLjIzMjgtLjIwMzUgMi4wMjQ0LS4xODU5IDIuMDUxNS4wNDU2IDMuNjc0Ni44MTM1IDQuODI0MiAyLjI4MjRhLjkwOC45MDggMCAwIDEgLjA2NjcuMTAwMmMuNzIzMSAxLjM1NTYtLjI3NjIgNi4yNzUxLTIuOTg2NyAxMC41NDA1em0tOC44MTY2LTYuMTE2MmMtLjAyNS4xNzk0LS4zMDg5LjQyMjUtLjYyMTEuNDIyNWEuNTgyMS41ODIxIDAgMCAxLS4wODA5LS4wMDU2Yy0uMTg3My0uMDI2LS4zNzY1LS4xNDQtLjUwNTktLjMxNTYtLjA0NTgtLjA2MDUtLjEyMDMtLjE3OC0uMTA1NS0uMjg0NC4wMDU1LS4wNDAxLjAyNjEtLjA5ODUuMDkyNS0uMTQ4OC4xMTgyLS4wODk0LjM1MTgtLjEyMjYuNjA5Ni0uMDg2Ny4zMTYzLjA0NDEuNjQyNi4xOTM4LjYxMTMuNDE4NnptNy45MzA1LS40MTE0Yy4wMTExLjA3OTItLjA0OS4yMDEtLjE1MzEuMzEwMi0uMDY4My4wNzE3LS4yMTIuMTk2MS0uNDA3OS4yMjMyYS41NDU2LjU0NTYgMCAwIDEtLjA3NS4wMDUyYy0uMjkzNSAwLS41NDE0LS4yMzQ0LS41NjA3LS4zNzE3LS4wMjQtLjE3NjUuMjY0MS0uMzEwNi41NjExLS4zNTIuMjk3LS4wNDE0LjYxMTEuMDA4OC42MzU2LjE4NTF6Ii8+PC9zdmc+" x="1638" y="708.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="1718" y="735.8" font-size="28" fill="#1a2422" font-weight="700">db2 · PostgreSQL</text>
+<text x="1718" y="773.8" font-size="20" fill="#5c6a66">standby (replica)</text>
+<rect x="1224" y="806" width="376" height="100" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="1224" y="806" width="8" height="100" rx="4" fill="#C925D1"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjRkY0NDM4IiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+UmVkaXM8L3RpdGxlPjxwYXRoIGQ9Ik0yMi43MSAxMy4xNDVjLTEuNjYgMi4wOTItMy40NTIgNC40ODMtNy4wMzggNC40ODMtMy4yMDMgMC00LjM5Ny0yLjgyNS00LjQ4LTUuMTIuNzAxIDEuNDg0IDIuMDczIDIuNjg1IDQuMjE0IDIuNjMgNC4xMTctLjEzMyA2Ljk0LTMuODUyIDYuOTQtNy4yMzkgMC00LjA1LTMuMDIyLTYuOTcyLTguMjY4LTYuOTcyLTMuNzUyIDAtOC40IDEuNDI4LTExLjQ1NSAzLjY4NUMyLjU5IDYuOTM3IDMuODg1IDkuOTU4IDQuMzUgOS42MjZjMi42NDgtMS45MDQgNC43NDgtMy4xMyA2Ljc4NC0zLjc0NEM4LjEyIDkuMjQ0Ljg4NiAxNy4wNSAwIDE4LjQyNWMuMSAxLjI2MSAxLjY2IDQuNjQ4IDIuNDI0IDQuNjQ4LjIzMiAwIC40MzEtLjEzMy42NjQtLjM2NWExMDAuNDkgMTAwLjQ5IDAgMCAwIDUuNTQtNi43NjVjLjIyMiAzLjEwNCAxLjc0OCA2Ljg5OCA2LjAxNCA2Ljg5OCAzLjgxOSAwIDcuNjA0LTIuNzU2IDkuMzMtOC45NjUuMi0uNzY0LS43My0xLjM2MS0xLjI2MS0uNzN6bS00LjM0OS01LjAxM2MwIDEuOTU5LTEuOTI2IDIuOTIyLTMuNjg1IDIuOTIyLS45NDEgMC0xLjY2NC0uMjQ3LTIuMjM1LS41NjggMS4wNTEtMS41OTIgMi4wOTItMy4yMjUgMy4yMS00Ljk3MyAxLjk3Mi4zMzQgMi43MSAxLjQzIDIuNzEgMi42MTl6Ii8+PC9zdmc+" x="1246" y="824.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="1326" y="851.8" font-size="28" fill="#1a2422" font-weight="700">db1 · Redis</text>
+<text x="1326" y="889.8" font-size="20" fill="#5c6a66">TTL snapshot · no disk</text>
+<rect x="1616" y="806" width="368" height="100" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="1616" y="806" width="8" height="100" rx="4" fill="#4b5563"/>
+<image href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjMjA4OEZGIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+R2l0SHViIEFjdGlvbnM8L3RpdGxlPjxwYXRoIGQ9Ik0xMC45ODQgMTMuODM2YS41LjUgMCAwIDEtLjM1My0uMTQ2bC0uNzQ1LS43NDNhLjUuNSAwIDEgMSAuNzA2LS43MDhsLjM5Mi4zOTEgMS4xODEtMS4xOGEuNS41IDAgMCAxIC43MDguNzA3bC0xLjUzNSAxLjUzM2EuNTA0LjUwNCAwIDAgMS0uMzU0LjE0NnptOS4zNTMtLjE0N2wxLjUzNC0xLjUzMmEuNS41IDAgMCAwLS43MDctLjcwN2wtMS4xODEgMS4xOC0uMzkyLS4zOTFhLjUuNSAwIDEgMC0uNzA2LjcwOGwuNzQ2Ljc0M2EuNDk3LjQ5NyAwIDAgMCAuNzA2LS4wMDF6TTQuNTI3IDcuNDUybDIuNTU3LTEuNTg1QTEgMSAwIDAgMCA3LjA5IDQuMTdMNC41MzMgMi41NkExIDEgMCAwIDAgMyAzLjQwNnYzLjE5NmExLjAwMSAxLjAwMSAwIDAgMCAxLjUyNy44NXptMi4wMy0yLjQzNkw0IDYuNjAyVjMuNDA2bDIuNTU3IDEuNjF6TTI0IDEyLjVjMCAxLjkzLTEuNTcgMy41LTMuNSAzLjVhMy41MDMgMy41MDMgMCAwIDEtMy40Ni0zaC0yLjA4YTMuNTAzIDMuNTAzIDAgMCAxLTMuNDYgMyAzLjUwMiAzLjUwMiAwIDAgMS0zLjQ2LTNoLS41NThjLS45NzIgMC0xLjg1LS4zOTktMi40ODItMS4wNDJWMTdjMCAxLjY1NCAxLjM0NiAzIDMgM2guMDRjLjI0NC0xLjY5MyAxLjctMyAzLjQ2LTMgMS45MyAwIDMuNSAxLjU3IDMuNSAzLjVTMTMuNDMgMjQgMTEuNSAyNGEzLjUwMiAzLjUwMiAwIDAgMS0zLjQ2LTNIOGMtMi4yMDYgMC00LTEuNzk0LTQtNFY5Ljg5OUE1LjAwOCA1LjAwOCAwIDAgMSAwIDVjMC0yLjc1NyAyLjI0My01IDUtNXM1IDIuMjQzIDUgNWE1LjAwNSA1LjAwNSAwIDAgMS00Ljk1MiA0Ljk5OEEyLjQ4MiAyLjQ4MiAwIDAgMCA3LjQ4MiAxMmguNTU4Yy4yNDQtMS42OTMgMS43LTMgMy40Ni0zYTMuNTAyIDMuNTAyIDAgMCAxIDMuNDYgM2gyLjA4YTMuNTAzIDMuNTAzIDAgMCAxIDMuNDYtM2MxLjkzIDAgMy41IDEuNTcgMy41IDMuNXptLTE1IDhjMCAxLjM3OCAxLjEyMiAyLjUgMi41IDIuNXMyLjUtMS4xMjIgMi41LTIuNS0xLjEyMi0yLjUtMi41LTIuNVM5IDE5LjEyMiA5IDIwLjV6TTUgOWMyLjIwNiAwIDQtMS43OTQgNC00UzcuMjA2IDEgNSAxIDEgMi43OTQgMSA1czEuNzk0IDQgNCA0em05IDMuNWMwLTEuMzc4LTEuMTIyLTIuNS0yLjUtMi41UzkgMTEuMTIyIDkgMTIuNXMxLjEyMiAyLjUgMi41IDIuNSAyLjUtMS4xMjIgMi41LTIuNXptOSAwYzAtMS4zNzgtMS4xMjItMi41LTIuNS0yLjVTMTggMTEuMTIyIDE4IDEyLjVzMS4xMjIgMi41IDIuNSAyLjUgMi41LTEuMTIyIDIuNS0yLjV6bS0xMyA4YS41LjUgMCAxIDAgMSAwIC41LjUgMCAwIDAtMSAwem0yIDBhLjUuNSAwIDEgMCAxIDAgLjUuNSAwIDAgMC0xIDB6bTEyIDBjMCAxLjkzLTEuNTcgMy41LTMuNSAzLjVhMy41MDMgMy41MDMgMCAwIDEtMy40Ni0zLjAwMmMtLjAwNy4wMDEtLjAxMy4wMDUtLjAyMS4wMDVsLS41MDYuMDE3aC0uMDE3YS41LjUgMCAwIDEtLjAxNi0uOTk5bC41MDYtLjAxN2MuMDE4LS4wMDIuMDM1LjAwNi4wNTIuMDA3QTMuNTAzIDMuNTAzIDAgMCAxIDIwLjUgMTdjMS45MyAwIDMuNSAxLjU3IDMuNSAzLjV6bS0xIDBjMC0xLjM3OC0xLjEyMi0yLjUtMi41LTIuNVMxOCAxOS4xMjIgMTggMjAuNXMxLjEyMiAyLjUgMi41IDIuNSAyLjUtMS4xMjIgMi41LTIuNXoiLz48L3N2Zz4=" x="1638" y="824.0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+<text x="1718" y="851.8" font-size="28" fill="#1a2422" font-weight="700">db2 · Deploy Runner</text>
+<text x="1718" y="889.8" font-size="20" fill="#5c6a66">self-hosted</text>
+<rect x="2044" y="110" width="296" height="830" rx="18" fill="#fff5f6" stroke="#DD344C" stroke-width="3"/>
+<rect x="2064" y="89" width="231" height="42" rx="6" fill="#DD344C"/>
+<text x="2076" y="118" font-size="22" fill="#fff" font-weight="700">Security · Mgmt</text>
+<rect x="2060" y="150" width="264" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="2060" y="150" width="8" height="110" rx="4" fill="#DD344C"/>
+<rect x="2082" y="173.0" width="64" height="64" rx="12" fill="#DD344C"/>
+<text x="2114.0" y="213.0" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">KMS</text>
+<text x="2162" y="214.1" font-size="26" fill="#1a2422" font-weight="700">KMS Key</text>
+<rect x="2060" y="280" width="264" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="2060" y="280" width="8" height="110" rx="4" fill="#DD344C"/>
+<rect x="2082" y="303.0" width="64" height="64" rx="12" fill="#DD344C"/>
+<text x="2114.0" y="343.0" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">VLT</text>
+<text x="2162" y="344.1" font-size="26" fill="#1a2422" font-weight="700">Vault Secret</text>
+<rect x="2060" y="410" width="264" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="2060" y="410" width="8" height="110" rx="4" fill="#DD344C"/>
+<rect x="2082" y="433.0" width="64" height="64" rx="12" fill="#DD344C"/>
+<text x="2114.0" y="473.0" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">IAM</text>
+<text x="2162" y="474.1" font-size="26" fill="#1a2422" font-weight="700">IAM</text>
+<rect x="2060" y="540" width="264" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="2060" y="540" width="8" height="110" rx="4" fill="#DD344C"/>
+<rect x="2082" y="563.0" width="64" height="64" rx="12" fill="#DD344C"/>
+<text x="2114.0" y="603.0" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">NAT</text>
+<text x="2162" y="604.1" font-size="26" fill="#1a2422" font-weight="700">NAT GW</text>
+<rect x="2060" y="670" width="264" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="2060" y="670" width="8" height="110" rx="4" fill="#E7157B"/>
+<rect x="2082" y="693.0" width="64" height="64" rx="12" fill="#E7157B"/>
+<text x="2114.0" y="733.0" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">LOG</text>
+<text x="2162" y="734.1" font-size="26" fill="#1a2422" font-weight="700">Logging</text>
+<rect x="2060" y="800" width="264" height="110" rx="12" fill="#fff" stroke="#c9d3cf" stroke-width="2"/><rect x="2060" y="800" width="8" height="110" rx="4" fill="#E7157B"/>
+<rect x="2082" y="823.0" width="64" height="64" rx="12" fill="#E7157B"/>
+<text x="2114.0" y="863.0" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">AUD</text>
+<text x="2162" y="864.1" font-size="26" fill="#1a2422" font-weight="700">Audit · IaC</text>
+<path d="M516 565 H664" fill="none" stroke="#5b6b9e" stroke-width="5" stroke-linejoin="round" marker-end="url(#arr)"/>
+<circle cx="590" cy="565" r="21" fill="#5b6b9e" stroke="#fff" stroke-width="3"/>
+<text x="590" y="573" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">1</text>
+<circle cx="500" cy="300" r="21" fill="#1B6B5F" stroke="#fff" stroke-width="3"/>
+<text x="500" y="308" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">2</text>
+<path d="M516 335 H664" fill="none" stroke="#1B6B5F" stroke-width="5" stroke-linejoin="round" marker-end="url(#arr)"/>
+<circle cx="590" cy="335" r="21" fill="#1B6B5F" stroke="#fff" stroke-width="3"/>
+<text x="590" y="343" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">3</text>
+<path d="M1056 255 H1224" fill="none" stroke="#F38020" stroke-width="5" stroke-linejoin="round" marker-end="url(#arr)"/>
+<path d="M1412 310 V420" fill="none" stroke="#8C4FFF" stroke-width="5" stroke-linejoin="round" marker-end="url(#arr)"/>
+<path d="M1412 350 H1800 V420" fill="none" stroke="#8C4FFF" stroke-width="5" stroke-linejoin="round" marker-end="url(#arr)"/>
+<circle cx="1500" cy="350" r="21" fill="#8C4FFF" stroke="#fff" stroke-width="3"/>
+<text x="1500" y="358" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">4</text>
+<path d="M1412 580 V690" fill="none" stroke="#ED7100" stroke-width="5" stroke-linejoin="round" marker-end="url(#arr)"/>
+<path d="M1800 580 V640 H1412" fill="none" stroke="#ED7100" stroke-width="5" stroke-linejoin="round"/>
+<path d="M1600 740 H1616" fill="none" stroke="#C925D1" stroke-width="4" stroke-dasharray="8 7" stroke-linejoin="round" marker-end="url(#arr)"/>
+<path d="M1224 500 H1120 V1030 H620 V695 H516" fill="none" stroke="#5b6b9e" stroke-width="5" stroke-linejoin="round" marker-end="url(#arr)"/>
+<circle cx="860" cy="1030" r="21" fill="#5b6b9e" stroke="#fff" stroke-width="3"/>
+<text x="860" y="1038" font-size="22" fill="#fff" font-weight="800" text-anchor="middle">5</text>
+<text x="895" y="1016" font-size="24" fill="#5b6b9e" font-weight="700">서명 콜백 → 저장 확인 → 알림장 복귀</text>
+<path d="M300 930 V1078 H2014 V255 H1984" fill="none" stroke="#DD344C" stroke-width="4" stroke-dasharray="12 9" stroke-linejoin="round" marker-end="url(#arr)"/>
+<path d="M1900 310 V420" fill="none" stroke="#DD344C" stroke-width="3" stroke-dasharray="8 7" stroke-linejoin="round" marker-end="url(#arr)"/>
+<text x="1300" y="1064" font-size="22" fill="#DD344C" font-weight="700">운영자 접근 경로: SSH → Bastion → private nodes</text>
+<path d="M2060 420 H2024" fill="none" stroke="#DD344C" stroke-width="4" stroke-dasharray="8 7" stroke-linejoin="round" marker-end="url(#arr)"/>
+<text x="40" y="1126" font-size="26" fill="#1B6B5F" font-weight="700">① 세션 발급   ② 교사 검수·가림   ③ 가린 사진 업로드   ④ 서버 검증 · 원장 기록   ⑤ 제휴사 전달 · 저장 확인</text>
+</svg></div></div>
     <div>
-      <h2>무엇이 다른가</h2>      <div class="card diff">
-        <ul>
-          <li><b>연결형</b> — 자체 회원·앨범을 만들지 않고 제휴사의 계정·학급·동의 정보를 그대로 씁니다. API 키·웹훅 비밀·IP 등록만으로 도입합니다.</li>
-          <li><b>기본 가림</b> — 탐지된 얼굴은 모두 가린 상태에서 시작하고, 단체 사진은 동의한 아이만 서버가 노출을 허용합니다.</li>
-          <li><b>전달 확정</b> — 서명·해시·멱등 ID·저장 ACK까지 확인해야 완료로 기록합니다. 불확실하면 별도 상태로 남깁니다.</li>
-          <li><b>출처 조회</b> — 결과 사진마다 세션별 비가시 표식을 넣어, 유출 사진이 어느 처리 세션에서 나왔는지 제휴사가 조회할 수 있습니다.</li>
-        </ul>
-      </div>
-      <h2 class="mt">검증</h2>
+      <h2>저장 범위</h2><div class="card scope"><ul>
+        <li><b>사진지킴이 서버</b> 원본·결과 사진 저장 0장. 세션 원장(상태·표식 토큰·노출 인원수)만 기록하고 동의 스냅샷은 TTL 뒤 삭제</li>
+        <li><b>제휴사(알림장) 서버</b> 가림이 반영된 결과 사진과 공개 아이 목록을 저장해 게시</li>
+      </ul></div>
+      <h2 class="mt">검증 결과</h2>
       <div class="stats">
-        <div><b>126</b><span>통합 시험 전부 통과 (DB·Redis·콜백)</span></div>
+        <div class="key"><b>126건</b><span>통합 시험 전부 통과 (DB·Redis·콜백 포함)</span></div>
+        <div class="key"><b>100/100</b><span>비가시 표식 식별 — 사진 10장×토큰 10개, 원본·JPEG·축소·크롭·화면 캡처 등 7개 조건 각각</span></div>
+        <div><b>0건</b><span>무표식 사진 100개 오탐</span></div>
+        <div><b>41.8 dB</b><span>표식 삽입 후 PSNR (평균, 최소 39.3)</span></div>
         <div><b>6종</b><span>푸시마다 정적 분석·취약점·비밀·SBOM 검사</span></div>
-        <div><b>100/100</b><span>비가시 표식 식별, 7가지 변형 (오탐 0)</span></div>
-        <div><b>41.8 dB</b><span>표식 삽입 후 PSNR — 화질 변화 없음</span></div>
-        <div><b>2건 조치</b><span>외부 보안점검 확정 항목 전부 반영</span></div>
-        <div><b>0 저장</b><span>사진·아동 이름은 서버에 남기지 않음</span></div>
+        <div><b>2건</b><span>외부 보안점검 확정 항목 조치</span></div>
       </div>
     </div>
   </div>
@@ -206,25 +402,19 @@ window.addEventListener('load', () => { fitOnce(); setTimeout(fitOnce, 300); set
     <h2>인프라·운영에서 막은 것</h2>
     <div class="infra">
       <div class="card"><h3>비인가 접근 차단</h3><ul>
-        <li><b>노출면</b> 서버 4대 모두 private 서브넷. 공개 진입점은 로드밸런서 443뿐이고 Cloudflare 대역만 받습니다(NSG)</li>
-        <li><b>계층 분리</b> NSG로 LB→앱 8080, 앱→DB·Redis, DB 복제 포트만 허용. 그 외 통신은 없습니다</li>
-        <li><b>운영자</b> 공인 IP 없는 노드에 OCI Bastion 세션으로만 접속 — 허용 IP 목록·시간 제한·키 인증</li>
-        <li><b>IAM</b> 역할별 동적 그룹 3개. 정책은 자기 Secret 1개 읽기, standby는 LB 조작만. Instance Principal이라 노드에 자격증명 파일이 없습니다</li>
-        <li><b>최소 권한</b> DB 역할 svc_api·svc_cli·관리자 분리, 배포 계정은 sudoers 허용 명령만, 컨테이너는 비루트·cap_drop ALL·읽기 전용·IMDS 차단</li>
+        <li><b>노출면 최소화</b> 서버 4대 모두 private 서브넷. 진입은 로드밸런서 443뿐이며 Cloudflare 대역만 받습니다</li>
+        <li><b>운영자 접근</b> 공인 IP 없는 노드에 OCI Bastion 세션으로만 접속 — 허용 IP·시간 제한·키 인증</li>
+        <li><b>최소 권한</b> IAM 동적 그룹별 정책, DB 역할 분리(조회·운영·관리자), 컨테이너 비루트·읽기 전용·IMDS 차단</li>
       </ul></div>
       <div class="card"><h3>CI/CD 정적 분석·공급망</h3><ul>
-        <li><b>푸시마다</b> pytest 126 → ruff(보안 규칙 S·B) → bandit → semgrep(python·OWASP Top 10·secrets) → pip-audit → gitleaks → CycloneDX SBOM 생성·일치 검사</li>
-        <li><b>프론트</b> oxlint → vitest → npm audit(high 이상 실패) → gitleaks → SBOM 일치 → 빌드</li>
-        <li><b>의존성</b> requirements.lock 해시 고정 설치, 새 패키지는 버전 고정과 라이선스 확인 뒤 SBOM 재생성</li>
-        <li><b>배포</b> 사람이 누르는 Run workflow만. VCN 안 self-hosted 러너가 ARM64 이미지를 빌드해 LB drain → 교체 → 헬스 확인 순으로 롤링</li>
-        <li><b>외부 점검</b> 보안점검 도구 결과(확정 2건·확인 필요 4건)를 리뷰로그로 추적해 제출 범위 항목 전부 조치</li>
+        <li><b>푸시마다</b> 자동 시험 → 정적 분석(보안 규칙) → 의존성 취약점·비밀 유출 검사 → SBOM 생성·일치 확인</li>
+        <li><b>의존성 고정</b> 잠금 파일 해시로 설치하고, 새 패키지는 버전 고정·라이선스 확인 뒤 SBOM 재생성</li>
+        <li><b>승인 배포</b> 사람이 실행하는 워크플로만. VCN 안 러너가 이미지를 빌드해 LB 분리 → 교체 → 헬스 확인 순으로 교체</li>
       </ul></div>
       <div class="card"><h3>Cloudflare 경계 방어</h3><ul>
-        <li><b>오리진 은닉</b> DNS 프록시로 서버 IP를 숨기고, LB는 Cloudflare IP 대역만 수용해 우회 접속을 차단</li>
-        <li><b>전송 보호</b> TLS Full(strict)+Origin CA 인증서, 최소 TLS 1.2, Always HTTPS, HSTS 1년</li>
-        <li><b>WAF 규칙</b> 세션 생성 API(/api/v1/sessions*)는 등록된 제휴사 서버 IP만 허용 — 앱의 IP 허용목록과 이중 통제</li>
-        <li><b>남용 방지</b> 완료 요청 IP당 10회/10초 레이트리밋, Bot Fight Mode로 자동화 트래픽 차단, /api 응답은 캐시 우회</li>
-        <li><b>축소</b> Email Obfuscation·AI Labyrinth 등 쓰지 않는 기능 해제, 미사용 DNS 레코드 삭제, 검색엔진 색인 금지</li>
+        <li><b>오리진 은닉</b> DNS 프록시로 서버 IP를 숨기고, 로드밸런서는 Cloudflare IP 대역만 수용</li>
+        <li><b>전송 보호</b> TLS Full(strict)·Origin CA 인증서, 최소 TLS 1.2, HSTS</li>
+        <li><b>남용 방지</b> 세션 생성 API는 등록된 제휴사 IP만(WAF), 완료 요청 레이트리밋, Bot Fight Mode</li>
       </ul></div>
     </div>
   </div>
