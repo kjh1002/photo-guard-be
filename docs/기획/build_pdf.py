@@ -107,7 +107,7 @@ notes = '<h4>외부 참고자료 (미주)</h4><ol class="endnotes">' + ''.join(
     f'<li id="source-{i}"><a href="{html.escape(url, quote=True)}">{html.escape(label)}</a><br><span>{html.escape(url)}</span></li>'
     for i, (label, url) in enumerate(references, 1)
 ) + '</ol>'
-body, note_count = re.subn(r'(?=<h3[^>]*>B\.2 )', lambda _: notes, body, count=1)
+body, note_count = re.subn(r'(<h2[^>]*>부록 B\..*?</h2>)', lambda m: m.group(1) + notes, body, count=1, flags=re.S)
 if not references or note_count != 1:
     raise SystemExit('외부 참고자료 또는 부록 위치를 찾을 수 없습니다.')
 
