@@ -25,6 +25,7 @@ log = logging.getLogger("photoguard")
 TIMEOUT_SECONDS = 10.0
 MEMORY_LIMIT = 1 << 30
 MAX_JOBS = 2
+TRACE_MIN_AGREEMENT = 0.75  # 64비트 토큰 비트 일치도 하한. 무작위 사진은 ~0.5, 정상 추출은 0.9 이상 (API·CLI 공용)
 _RESULT_MAX = 16 * 1024 * 1024
 _HEADER = struct.Struct(">IIB")  # width, height, input_metadata_found
 _MARK = struct.Struct(">II8sf")  # width, height, token, agreement

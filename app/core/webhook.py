@@ -184,16 +184,20 @@ class _PinnedConnection(http.client.HTTPConnection):
 
     def connect(self) -> None:
         sock = _DeadlineSocket(socket.AF_INET6 if ":" in self._ip else socket.AF_INET, socket.SOCK_STREAM)
-        sock.deadline = self._deadline
-        sock._arm()
-        sock.connect((self._ip, self.port))
-        if self._tls:
-            context = ssl.create_default_context()  # 검증·호스트명 확인 켜짐
-            context.sslsocket_class = _DeadlineSSLSocket
-            sock = context.wrap_socket(sock, server_hostname=self.host, do_handshake_on_connect=False)
+        try:  # 연결·핸드셰이크 실패 시 소켓을 닫고 올린다 (시큐어코딩가이드 자원 해제)
             sock.deadline = self._deadline
-            sock._arm()  # 연결에 쓴 시간을 뺀 남은 예산으로 핸드셰이크 (R8 F1: TCP만 받고 TLS를 끝내지 않는 서버도 기한에 끊긴다)
-            sock.do_handshake()
+            sock._arm()
+            sock.connect((self._ip, self.port))
+            if self._tls:
+                context = ssl.create_default_context()  # 검증·호스트명 확인 켜짐
+                context.sslsocket_class = _DeadlineSSLSocket
+                sock = context.wrap_socket(sock, server_hostname=self.host, do_handshake_on_connect=False)
+                sock.deadline = self._deadline
+                sock._arm()  # 연결에 쓴 시간을 뺀 남은 예산으로 핸드셰이크 (R8 F1: TCP만 받고 TLS를 끝내지 않는 서버도 기한에 끊긴다)
+                sock.do_handshake()
+        except BaseException:
+            sock.close()
+            raise
         self.sock = sock
 
 

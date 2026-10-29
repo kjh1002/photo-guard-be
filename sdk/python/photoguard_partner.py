@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import hmac
 import json
 import os
@@ -23,6 +24,7 @@ import re
 import secrets
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -69,7 +71,9 @@ class PhotoGuard:
 
     def __post_init__(self) -> None:
         # 키가 평문으로 나가지 않게 https만. 로컬 개발(루프백)만 http 허용
-        if not (self.base_url.startswith("https://") or self.base_url.startswith(("http://127.0.0.1", "http://localhost"))):
+        u = urllib.parse.urlsplit(self.base_url)  # 접두사 비교는 http://localhost.evil 같은 호스트를 통과시킨다 → 호스트명으로 검사
+        loopback = u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost", "::1") and u.username is None
+        if not (u.scheme == "https" or loopback):
             raise GatewayError("base_url must be https")
 
     @classmethod
@@ -130,11 +134,11 @@ class PhotoGuard:
                      **({"Content-Type": "application/json"} if body is not None else {}), **(extra or {})},
         )
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as res:  # noqa: S310  # nosec B310
+            with _opener.open(req, timeout=TIMEOUT) as res:  # noqa: S310  # nosec B310  # 리다이렉트 비추종 opener
                 return json.loads(res.read())
         except urllib.error.HTTPError as exc:
             raise GatewayError(f"gateway returned {exc.code}", exc.code) from None
-        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        except (OSError, http.client.HTTPException, ValueError) as exc:  # URLError·소켓·불완전 응답 모두 GatewayError 로
             raise GatewayError(f"gateway unreachable: {type(exc).__name__}") from None
 
     # ---------------------------------------------------------------- 게이트웨이 → 제휴사 (콜백)
@@ -144,10 +148,11 @@ class PhotoGuard:
         (프레임워크가 str로 디코딩했다면 .encode("utf-8")). 통과하면 payload dict를 돌려준다. (6) delivery_id 유일 처리는 호출 측이 한다."""
         h = {k.lower(): v for k, v in headers.items()}
         ts = h.get("photoguard-timestamp", "")
-        if not ts.isdigit() or abs((now if now is not None else time.time()) - int(ts)) > TIMESTAMP_WINDOW:
+        if not (ts.isascii() and ts.isdigit() and len(ts) <= 12) or abs((now if now is not None else time.time()) - int(ts)) > TIMESTAMP_WINDOW:
             raise CallbackRejected("timestamp")
         expected = "v1=" + hmac.new(self.webhook_secret.encode(), f"{ts}.".encode() + payload, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, h.get("photoguard-signature", "")):
+        given = h.get("photoguard-signature", "")
+        if not given.isascii() or not hmac.compare_digest(expected, given):  # compare_digest 는 비ASCII str 에 TypeError
             raise CallbackRejected("signature")
         try:
             data = json.loads(payload)

@@ -182,9 +182,10 @@ def trace(args) -> None:
         q = q.group_by(Session.image_width, Session.image_height).order_by(func.max(Session.completed_at).desc()).limit(16)
         sizes = [(int(w), int(h)) for w, h in db.execute(q).all()]
     try:
-        marks = jobs.extract_isolated(data, mime, sizes)
+        marks = jobs.extract_isolated(data, mime, sizes, get_settings().invisible_key())
     except InvalidImage:
         sys.exit("not a readable JPEG/PNG")
+    marks = [m for m in marks if m[3] >= jobs.TRACE_MIN_AGREEMENT]  # API /trace 와 같은 일치도 하한
     with _session() as db:
         q = select(Session).where(Session.mark_token.in_([m[2] for m in marks]))
         if args.partner_id:
