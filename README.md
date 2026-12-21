@@ -1,12 +1,24 @@
 # 우리반 사진지킴이 — Backend
 
+> **공개용 사본입니다.** 원본은 대회 팀의 비공개 레포입니다. 서버 주소·클라우드 식별자는 예시 값으로 바꿨고, 커밋 내역은 메시지 표기를 통일했습니다(커밋 단위·날짜·작성자는 원본 그대로). 화면 예시 사진은 AI로 만든 가상 인물입니다. 외부 기관이 발간한 가이드 PDF와 제출용 PDF는 뺐고, 그 파일만 바꾼 커밋 3개도 함께 빠졌습니다.
+
+구성: [Backend](https://github.com/kjh1002/photo-guard-be) · [Frontend](https://github.com/kjh1002/photo-guard-fe) · [제휴사 데모](https://github.com/kjh1002/photo-guard-demo-host) · 2인 팀(kjh1002 백엔드·인프라·보안, naooung 화면·비가시 표식·얼굴 탐지 개선)
+
+## 맡은 일
+
+- **가림 처리 게이트웨이** — FastAPI 단일 API, 세션 원장(조건부 UPDATE 전이), 서명 콜백과 접속 시점 SSRF 검사, 업로드 수신 방어, 제휴사 API 키와 서버 IP 결합, 제휴사 SDK
+- **인프라** — OCI Terraform(로드밸런서·Bastion·백엔드 2대·DB 2대), 롤링 배포, self-hosted runner 수동 배포
+- **보안 점검** — 설계·코드 교차리뷰 R1~R13 기록([docs/개발/리뷰로그.md](docs/개발/리뷰로그.md)), bandit·semgrep·pip-audit·ruff·gitleaks·SBOM을 묶은 점검 스크립트
+
+---
+
 알림장·학급 사진 속 아이 보호 필터. 2026 제13회 SW 개발보안 경진대회 트랙 A 출품작 (퍼플팀).
 
 **PG 결제창 방식의 가림 처리 게이트웨이**: 제휴사(알림장) 서버가 세션을 만들고 교사를 우리 화면으로 보내면, 교사가 가림·검수한
 사진과 노출 아동 목록·검수 기록을 제휴사 서버로 직접 전달한다. 사진은 우리 쪽 어디에도 저장하지 않는다 (설계: `docs/개발/04_외부API_설계.md`).
 이전 참조 앱(로그인·앨범·동의 관리)은 태그 `v0-reference-app`에 보존.
 
-- Frontend: [photo-guard-fe](https://github.com/newsbigdata-adient/photo-guard-fe)
+- Frontend: [photo-guard-fe](https://github.com/kjh1002/photo-guard-fe)
 - 제휴사 연동: **[docs/연동가이드.md](docs/연동가이드.md)**
 
 ## 스택
@@ -72,9 +84,8 @@ PG_CLI_URL=... .venv/bin/python scripts/smoke.py http://localhost:8080   # compo
 - 개발 과정: [개발계획](docs/개발/01_백엔드_개발계획.md) · [상세설계(참조 앱, 일부 유효)](docs/개발/02_상세설계.md) · [구현가이드](docs/개발/03_구현가이드.md) · **[교차리뷰 로그](docs/개발/리뷰로그.md)**
 - **[대회 평가기준·49개 보안약점 체크리스트](docs/평가기준.md)**
 - [기획 정리](docs/기획/아이보호필터_기획정리.md)
-- **[개발기획서 제출본 PDF](docs/기획/퍼플팀_개발기획서.PDF)** (기준) · [개발기획서 초안](docs/기획/개발기획서.md) · [템플릿 형식](docs/기획/개발기획서_템플릿형식.md)
+- [2라운드 보완본](docs/기획/개발기획서_2라운드_보완본.md) · [개발기획서 초안](docs/기획/개발기획서.md) · [템플릿 형식](docs/기획/개발기획서_템플릿형식.md)
 - [발표 Q&A 메모](docs/기획/발표_QA_메모.md)
-- 공식 참고 문서 (개발보안·보안약점 진단·시큐어코딩·SW 공급망 보안): [docs/참고](docs/참고)
 - 시스템 구성도: [PNG](docs/구성도/시스템_아키텍처.png) · [SVG](docs/구성도/시스템_아키텍처.svg) — `cd docs/구성도 && python3 build_arch.py`로 재생성
 
 ![시스템 구성도](docs/구성도/시스템_아키텍처.png)
